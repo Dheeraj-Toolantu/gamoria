@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">
+<defs>
+  <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1a0614"/><stop offset=".45" stop-color="#6e1420"/><stop offset=".75" stop-color="#e2561a"/><stop offset="1" stop-color="#ffb347"/></linearGradient>
+  <radialGradient id="sun" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#fff3c4"/><stop offset=".5" stop-color="#ffd25e"/><stop offset="1" stop-color="#ff8a1f" stop-opacity="0"/></radialGradient>
+  <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff3c4"/><stop offset=".45" stop-color="#f2c14e"/><stop offset="1" stop-color="#b3400e"/></linearGradient>
+  <linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop offset=".55" stop-color="#0d0812" stop-opacity="0"/><stop offset="1" stop-color="#0d0812"/></linearGradient>
+</defs>
+<rect width="1280" height="720" fill="url(#sky)"/>
+<circle cx="820" cy="380" r="300" fill="url(#sun)" opacity=".9"/>
+<circle cx="820" cy="380" r="120" fill="#ffe6a0"/>
+<g fill="#ffd25e" opacity=".25">
+  <path d="M820 380 L1280 120 L1280 170Z"/><path d="M820 380 L1280 300 L1280 340Z"/><path d="M820 380 L1100 0 L1160 0Z"/><path d="M820 380 L900 0 L950 0Z"/><path d="M820 380 L520 0 L580 0Z"/>
+</g>
+<!-- distant temple -->
+<g fill="#3b0a14" opacity=".85">
+  <path d="M920 520 L960 360 L975 330 L990 360 L1030 520Z"/><rect x="935" y="430" width="80" height="90"/>
+  <path d="M1040 520 L1065 420 L1075 400 L1085 420 L1110 520Z"/>
+  <path d="M840 520 L862 440 L870 425 L878 440 L900 520Z"/>
+  <rect x="820" y="505" width="320" height="20"/>
+</g>
+<!-- hills -->
+<path d="M0 560 Q200 470 420 540 T880 520 T1280 540 V720 H0Z" fill="#2a0712"/>
+<path d="M0 620 Q260 560 560 610 T1280 600 V720 H0Z" fill="#170410"/>
+<!-- warrior silhouette with spear -->
+<g fill="#0d0812">
+  <path d="M352 700 L380 560 L360 470 L388 380 L420 360 L452 380 L470 470 L452 560 L482 700 L450 700 L425 580 L407 580 L384 700Z"/>
+  <circle cx="420" cy="330" r="30"/>
+  <path d="M398 318 Q420 270 444 318 Q432 300 420 302 Q408 300 398 318Z"/>
+  <path d="M388 390 L300 470 L310 482 L400 420Z"/>
+  <path d="M452 385 L540 300 L552 312 L462 410Z"/>
+  <path d="M448 380 L470 520 L520 560 L440 540Z" opacity=".8"/>
+</g>
+<path d="M200 660 L700 110" stroke="#0d0812" stroke-width="10" stroke-linecap="round"/>
+<path d="M700 110 L730 60 L715 128Z" fill="#f2c14e"/>
+<path d="M690 120 L735 55" stroke="#fff3c4" stroke-width="3" opacity=".7"/>
+<!-- embers -->
+<g fill="#ffd25e">
+  <circle cx="160" cy="300" r="3" opacity=".7"/><circle cx="260" cy="200" r="2" opacity=".6"/><circle cx="600" cy="260" r="3" opacity=".8"/><circle cx="1080" cy="220" r="2"/><circle cx="1180" cy="420" r="3" opacity=".6"/><circle cx="700" cy="420" r="2" opacity=".7"/><circle cx="520" cy="160" r="2" opacity=".5"/>
+</g>
+<rect width="1280" height="720" fill="url(#fade)"/>
+</svg>

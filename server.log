@@ -1,0 +1,5 @@
+
+> gamoria@1.0.0 start
+> node --no-warnings server/index.js
+
+Gamoria running on http://localhost:3123

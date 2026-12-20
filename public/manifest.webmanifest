@@ -1,0 +1,10 @@
+{
+  "name": "Gamoria",
+  "short_name": "Gamoria",
+  "description": "Play, compete and connect.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#07060f",
+  "theme_color": "#07060f",
+  "icons": [{ "src": "/img/logo.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
