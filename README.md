@@ -1,6 +1,6 @@
 # Gamoria
 
-A multiplayer game platform. Visitors play games in the browser on desktop or mobile, climb leaderboards, follow each other, chat, and challenge online players to live matches. It runs entirely on Firebase: Hosting serves the site, and the browser talks directly to Authentication, Firestore and the Realtime Database. There is no server to run.
+A multiplayer game platform. Visitors play games in the browser on desktop or mobile, climb leaderboards, follow each other, chat, and challenge online players to live matches. It runs entirely on Firebase: Hosting serves the site, and the browser talks directly to Authentication and Firestore. There is no server to run.
 
 Games listed now:
 
@@ -25,12 +25,14 @@ Games listed now:
 | Site and games | Hosting (`public/`, no build step) |
 | Accounts and guests | Authentication: Email/Password (usernames map to `<name>@players.gamoria.invalid`, which never receives mail) and Anonymous |
 | Profiles, scores, leaderboards, follows, site counters | Firestore |
-| Who is online, lobby and private chat, challenges, live match data | Realtime Database |
+| Who is online, lobby and private chat, challenges, live match data | Firestore, with live listeners |
 
 `public/js/backend.js` is the data layer. The security rules are what keep data honest, since browsers write directly:
 
 - `firestore.rules`: a score is saved in one transaction with the player's totals, every leaderboard entry and the site counters, and each write is only accepted if its numbers add up to exactly that new score. Scores have a per-game limit and at most one every 4 seconds. Usernames are unique.
-- `database.rules.json`: players can only write their own presence, messages and invites, chat is rate-limited, and private conversations are readable only by their two players.
+- The same rules cover the live features: players can only write their own presence, messages and invites, with their real name and avatar; chat is limited to one message every 0.7 s; private conversations and invites are readable only by their two players.
+
+Who is online works by heartbeat: each open tab rewrites `presence/{uid}` (or `presence/v_…` for a visitor who hasn't signed in) every 25 seconds, and a player counts as online while that is under 100 seconds old. Closing the tab removes it at once when the browser allows. Live match progress is bundled to about one write a second.
 
 "Today", "this week" (from Monday) and "this month" follow India time (UTC+5:30), set in `backend.js` (`TIME_ZONE`) and `firestore.rules` (`local()`); change both together.
 
@@ -40,8 +42,7 @@ In the Firebase console for the project:
 
 1. Authentication → Sign-in method: turn on **Email/Password** and **Anonymous**.
 2. Firestore Database: create the database.
-3. Realtime Database: create the database.
-4. Project settings → Your apps: register a web app (Hosting reads its config from `/__/firebase/init.json`).
+3. Project settings → Your apps: register a web app (Hosting reads its config from `/__/firebase/init.json`).
 
 ## Deploy
 
@@ -54,7 +55,7 @@ firebase login
 ```
 
 ```bash
-firebase deploy --only hosting,firestore:rules,database
+firebase deploy --only hosting,firestore:rules
 ```
 
 The project is set in `.firebaserc` (`gamoria-in`). The site is then at https://gamoria-in.web.app.
@@ -81,7 +82,6 @@ public/              the website (served as-is)
   games/yoddha/      YODDHA, plus src/gamoria.js, the platform bridge
   games/glassbreaker/
 firestore.rules      Firestore security rules
-database.rules.json  Realtime Database security rules
 firebase.json        Hosting, rules and emulator settings
 ```
 

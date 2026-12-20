@@ -1,12 +1,12 @@
-// Gamoria's data layer on Firebase: Authentication for accounts, Firestore for
-// profiles, scores, leaderboards and follows, Realtime Database for presence,
-// chat, invites and live matches.
+// Gamoria's data layer on Firebase: Authentication for accounts and Firestore
+// for everything else: profiles, scores, leaderboards and follows, and with
+// live listeners, presence, chat, invites and live matches.
 //
 // It offers the same two things the site used with the old Node server:
 //   api(path, opts)  – the REST-style calls (GET /games, POST /scores, ...)
 //   socket           – the realtime events (on / emit), like a Socket.IO client
-// so the page code stays the same. The security rules (firestore.rules,
-// database.rules.json) enforce what the old server checked.
+// so the page code stays the same. The security rules (firestore.rules)
+// enforce what the old server checked.
 import * as F from '/vendor/firebase.js';
 import { GAMES } from './games.js';
 
@@ -21,7 +21,7 @@ const clean = (s, max) => String(s ?? '').replace(/[\u0000-\u001f\u007f]/g, '').
 const USERNAME_RE = /^[A-Za-z0-9_]{3,20}$/;
 const emailFor = (username) => `${username.toLowerCase()}@${EMAIL_DOMAIN}`;
 
-let app, auth, db, rt;
+let app, auth, db;
 let me = null; // { uid, ...profile }
 let serverOffset = 0;
 const now = () => Date.now() + serverOffset;
@@ -42,18 +42,13 @@ export function ready() {
   if (readyPromise) return readyPromise;
   readyPromise = (async () => {
     const { c, local } = await loadConfig();
-    if (local) c.databaseURL = `https://${c.projectId}-default-rtdb.firebaseio.com`; // the emulator's default instance
-    if (!c.databaseURL) c.databaseURL = `https://${c.projectId}-default-rtdb.firebaseio.com`;
     app = F.initializeApp(c);
     auth = F.getAuth(app);
     db = F.getFirestore(app);
-    rt = F.getDatabase(app);
     if (local) {
       F.connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
       F.connectFirestoreEmulator(db, '127.0.0.1', 8080);
-      F.connectDatabaseEmulator(rt, '127.0.0.1', 9000);
     }
-    F.onValue(F.ref(rt, '.info/serverTimeOffset'), (s) => { serverOffset = s.val() || 0; });
     await new Promise((res) => { const off = F.onAuthStateChanged(auth, async (u) => { off(); await loadMe(u); res(); }); });
     startGlobal();
   })();
@@ -185,7 +180,7 @@ async function upgrade({ username, password }) {
 }
 async function logout() {
   stopUser();
-  if (connRef) { await F.remove(connRef).catch(() => {}); connRef = null; }
+  dropPresence();
   await F.signOut(auth); me = null; followingSet = null; restart(); return { ok: true }; }
 
 async function updateMe(body) {
@@ -374,16 +369,29 @@ async function follow(username, on) {
     tx.update(F.doc(db, 'users', me.uid), { following: a.data().following + (on ? 1 : -1), lastFollow: uid });
     tx.update(F.doc(db, 'users', uid), { followers: b.data().followers + (on ? 1 : -1) });
   });
-  if (on) { mine.add(uid); F.set(F.push(F.ref(rt, `notify/${uid}`)), { kind: 'follow', from: me.uid, at: F.rtdbTimestamp(), u: snap(me), text: `${me.displayName} started following you` }).catch(() => {}); }
+  if (on) { mine.add(uid); F.addDoc(F.collection(db, 'notify'), { to: uid, kind: 'follow', from: me.uid, at: F.serverTimestamp(), u: snap(me), text: `${me.displayName} started following you` }).catch(() => {}); }
   else mine.delete(uid);
   const after = await F.getDoc(F.doc(db, 'users', uid));
   return { ok: true, followers: after.data().followers };
 }
 
-// ------------------------------------------------------------------ chat
+// ------------------------------------------------------------------ live features on Firestore
+// Everything live (who is online, lobby chat, private messages, invites and
+// matches) uses Firestore documents with live listeners (onSnapshot), so the
+// site needs no other Firebase service. Presence is a heartbeat: each open
+// tab rewrites its presence document every HEARTBEAT_MS, and a player counts
+// as online while their document is younger than ONLINE_MS.
+const HEARTBEAT_MS = 25e3;
+const ONLINE_MS = 100e3; // background tabs may only get a timer once a minute
+const EST = { serverTimestamps: 'estimate' };
+const atOf = (d) => ms(d.get('at', EST));
+
+// ---- chat
 let lobby = null; // history, then kept up to date
-const lobbyMsg = (key, v) => ({ id: key, body: v.body, at: v.at, toId: null, from: pub(v.uid, v.u) });
+const lobbyMsg = (d) => { const v = d.data(EST); return { id: d.id, body: v.body, at: ms(v.at), toId: null, from: pub(v.uid, v.u) }; };
 const convId = (a, b) => (a < b ? `${a}_${b}` : `${b}_${a}`);
+const dmCol = (uid) => F.collection(db, 'dms', convId(me.uid, uid), 'msgs');
+const inboxDoc = (owner, other) => F.doc(db, 'users', owner, 'inbox', other);
 async function lobbyHistory() {
   await lobbyReady;
   return { messages: lobby.slice(-60) };
@@ -396,17 +404,18 @@ async function conversations() {
   rows.sort((a, b) => b.last.at - a.last.at);
   return { conversations: rows };
 }
+const clearUnread = (uid) => { if (me && inbox[uid]?.unread) F.updateDoc(inboxDoc(me.uid, uid), { unread: 0 }).catch(() => {}); };
 async function dmHistory(username) {
   if (!me) fail('Please sign in first.', 401);
   const { uid, p } = await profileOf(username);
-  const s = await F.rtdbGet(F.rtdbQuery(F.ref(rt, `dm/${convId(me.uid, uid)}`), F.limitToLast(100)));
-  const msgs = []; s.forEach((c) => { const v = c.val(); msgs.push({ id: c.key, body: v.body, at: v.at, from: v.uid === me.uid ? pub(me.uid, me) : pub(uid, p) }); });
-  if (inbox[uid]?.unread) F.update(F.ref(rt, `inbox/${me.uid}/${uid}`), { unread: 0 }).catch(() => {});
+  const s = await F.getDocs(F.query(dmCol(uid), F.orderBy('at', 'desc'), F.limit(100)));
+  const msgs = s.docs.reverse().map((d) => { const v = d.data(EST); return { id: d.id, body: v.body, at: ms(v.at), from: v.uid === me.uid ? pub(me.uid, me) : pub(uid, p) }; });
+  clearUnread(uid);
   return { user: pub(uid, p), messages: msgs };
 }
 async function markRead(username) {
   const uid = await uidOf(username);
-  if (me && uid && inbox[uid]?.unread) await F.update(F.ref(rt, `inbox/${me.uid}/${uid}`), { unread: 0 });
+  if (uid) clearUnread(uid);
   return { ok: true };
 }
 async function unread() { await inboxReady; return { unread: Object.values(inbox).reduce((n, c) => n + (c.unread || 0), 0) }; }
@@ -416,65 +425,113 @@ export function watchDM(username, cb) {
   let off = () => {}, stopped = false;
   (async () => {
     const { uid, p } = await profileOf(username);
-    const q = F.rtdbQuery(F.ref(rt, `dm/${convId(me.uid, uid)}`), F.limitToLast(1));
+    if (stopped || !me) return;
     let first = true;
-    const h = F.onChildAdded(q, (c) => {
-      const v = c.val();
-      if (first && now() - v.at > 3000) { first = false; return; } // history was loaded separately
-      first = false;
-      cb({ id: c.key, body: v.body, at: v.at, from: v.uid === me.uid ? pub(me.uid, me) : pub(uid, p) });
-      if (v.uid !== me.uid) F.update(F.ref(rt, `inbox/${me.uid}/${uid}`), { unread: 0 }).catch(() => {});
-    });
-    off = () => h(); if (stopped) off();
+    off = F.onSnapshot(F.query(dmCol(uid), F.orderBy('at', 'desc'), F.limit(20)), (s) => {
+      if (first) { first = false; return; } // history was loaded separately
+      for (const ch of s.docChanges()) {
+        if (ch.type !== 'added') continue;
+        const v = ch.doc.data(EST);
+        cb({ id: ch.doc.id, body: v.body, at: ms(v.at), from: v.uid === me.uid ? pub(me.uid, me) : pub(uid, p) });
+        if (v.uid !== me.uid) clearUnread(uid);
+      }
+    }, () => {});
   })();
   return () => { stopped = true; off(); };
 }
 
+// A message also stamps rate/{uid}; the rules only accept one every 0.7 s.
 async function sendLobby(body) {
   if (!me) return { error: 'Sign in to chat.' };
   body = clean(body, 500); if (!body) return { ok: true };
-  const key = F.push(F.ref(rt, 'lobby')).key;
-  try { await F.update(F.ref(rt), { [`lobby/${key}`]: { uid: me.uid, body, at: F.rtdbTimestamp(), u: snap(me) }, [`rate/${me.uid}`]: F.rtdbTimestamp() }); }
-  catch (e) { return { error: 'Slow down a little.' }; }
+  const b = F.writeBatch(db);
+  b.set(F.doc(F.collection(db, 'lobby')), { uid: me.uid, body, at: F.serverTimestamp(), u: snap(me) });
+  b.set(F.doc(db, 'rate', me.uid), { at: F.serverTimestamp() });
+  try { await b.commit(); } catch (e) { return { error: 'Slow down a little.' }; }
   return { ok: true };
 }
 async function sendDM({ to, body }) {
   if (!me) return { error: 'Sign in to chat.' };
   const uid = await uidOf(to); if (!uid) return { error: 'No player with that name.' };
+  if (uid === me.uid) return { error: 'Pick another player.' };
   body = clean(body, 1000); if (!body) return { ok: true };
   const o = (await F.getDoc(F.doc(db, 'users', uid))).data();
-  const key = F.push(F.ref(rt, 'dm')).key;
-  const theirs = inbox[uid] ? null : 0;
-  try {
-    await F.update(F.ref(rt), {
-      [`dm/${convId(me.uid, uid)}/${key}`]: { uid: me.uid, body, at: F.rtdbTimestamp() },
-      [`rate/${me.uid}`]: F.rtdbTimestamp(),
-      [`inbox/${me.uid}/${uid}`]: { last: body, at: F.rtdbTimestamp(), mine: true, unread: inbox[uid]?.unread || 0, u: snap(o) },
-      [`inbox/${uid}/${me.uid}/last`]: body, [`inbox/${uid}/${me.uid}/at`]: F.rtdbTimestamp(), [`inbox/${uid}/${me.uid}/mine`]: false,
-      [`inbox/${uid}/${me.uid}/u`]: snap(me), [`inbox/${uid}/${me.uid}/unread`]: F.rtdbIncrement(1),
-    });
-  } catch (e) { return { error: 'Slow down a little.' }; }
-  void theirs;
+  const b = F.writeBatch(db);
+  b.set(F.doc(dmCol(uid)), { uid: me.uid, body, at: F.serverTimestamp() });
+  b.set(F.doc(db, 'rate', me.uid), { at: F.serverTimestamp() });
+  b.set(inboxDoc(me.uid, uid), { last: body, at: F.serverTimestamp(), mine: true, unread: inbox[uid]?.unread || 0, u: snap(o) });
+  b.set(inboxDoc(uid, me.uid), { last: body, at: F.serverTimestamp(), mine: false, unread: F.increment(1), u: snap(me) }, { merge: true });
+  try { await b.commit(); } catch (e) { return { error: 'Slow down a little.' }; }
   return { ok: true };
 }
 
-// ------------------------------------------------------------------ realtime "socket"
+// ---- realtime "socket"
 const listeners = new Map();
 const emitLocal = (ev, data) => { for (const fn of listeners.get(ev) || []) try { fn(data); } catch (e) { console.error(e); } };
-let userOffs = [], globalStarted = false, connRef = null, visitorRef = null, myGame = null;
+let userOffs = [], globalStarted = false, myGame = null;
 let lobbyReady, resolveLobby, inboxReady = Promise.resolve(), resolveInbox;
 let statsT = null;
 const announce = () => { clearTimeout(statsT); statsT = setTimeout(() => { emitLocal('stats', siteStats()); emitLocal('presence', { users: Object.entries(onlineMap).map(([uid, o]) => pub(uid, o.u)), visitors: visitorCount }); }, 150); };
 
+// ---- presence
+// presence/{uid} for players, presence/v_<random> for visitors who haven't signed in.
+const visitorId = 'v_' + Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
+let presenceId = null, beatT = null, presenceRows = new Map();
+function recount() {
+  const cutoff = now() - ONLINE_MS, m = {}; let v = 0;
+  for (const [id, r] of presenceRows) {
+    if (r.at < cutoff) continue;
+    if (id.startsWith('v_')) v++; else if (r.u) m[id] = { game: r.game || null, u: r.u };
+  }
+  if (me && presenceId === me.uid) m[me.uid] = { game: myGame, u: snap(me) }; // this tab is online
+  else if (!me) v = Math.max(v, 1);
+  const same = JSON.stringify(m) === JSON.stringify(onlineMap) && v === visitorCount;
+  onlineMap = m; visitorCount = v;
+  if (!same) announce();
+}
+async function beat() {
+  const id = me ? me.uid : visitorId;
+  if (presenceId && presenceId !== id) F.deleteDoc(F.doc(db, 'presence', presenceId)).catch(() => {});
+  presenceId = id;
+  const data = me ? { at: F.serverTimestamp(), game: myGame, u: snap(me) } : { at: F.serverTimestamp(), visitor: true };
+  try {
+    const t0 = Date.now();
+    await F.setDoc(F.doc(db, 'presence', id), data);
+    // Learn the server's clock from our own write.
+    const s = await F.getDoc(F.doc(db, 'presence', id));
+    const at = s.get('at')?.toMillis?.(); if (at) serverOffset = at - (t0 + Date.now()) / 2;
+  } catch (e) { console.warn('presence', e.code || e.message); }
+  recount();
+}
+function setPresence() {
+  clearInterval(beatT); beat();
+  beatT = setInterval(() => { if (document.visibilityState !== 'hidden' || me) beat(); }, HEARTBEAT_MS);
+}
+function dropPresence() {
+  clearInterval(beatT); beatT = null;
+  if (presenceId) { F.deleteDoc(F.doc(db, 'presence', presenceId)).catch(() => {}); presenceId = null; }
+}
+function watchPresence() {
+  let off = null;
+  const sub = () => {
+    off?.();
+    const since = F.Timestamp.fromMillis(now() - ONLINE_MS - 70e3);
+    off = F.onSnapshot(F.query(F.collection(db, 'presence'), F.where('at', '>', since)), (s) => {
+      for (const ch of s.docChanges()) {
+        if (ch.type === 'removed') presenceRows.delete(ch.doc.id);
+        else { const v = ch.doc.data(EST); presenceRows.set(ch.doc.id, { at: ms(v.at), game: v.game, u: v.u }); }
+      }
+      recount();
+    }, (e) => console.warn('presence watch', e.code || e.message));
+  };
+  sub(); setInterval(sub, 60e3); // move the time window along
+  setInterval(recount, 10e3); // drop players whose heartbeat stopped
+}
+
 function startGlobal() {
   if (globalStarted) return; globalStarted = true;
   lobbyReady = new Promise((r) => { resolveLobby = r; });
-  F.onValue(F.ref(rt, 'online'), (s) => {
-    const m = {};
-    s.forEach((u) => { let game = null, info = null; u.forEach((c) => { const v = c.val(); info = v.u; if (v.game) game = v.game; }); if (info) m[u.key] = { game, u: info }; });
-    onlineMap = m; announce();
-  });
-  F.onValue(F.ref(rt, 'visitors'), (s) => { visitorCount = s.size; announce(); });
+  watchPresence();
   F.onSnapshot(F.doc(db, 'meta', 'stats'), (s) => { statsCache = s.data() || {}; announce(); });
   let dayKey = null, dayOff = null;
   const watchDay = () => { const k = timeKeys().day; if (k === dayKey) return; dayKey = k; dayOff?.(); dayOff = F.onSnapshot(F.doc(db, 'meta', 'day_' + k), (s) => { dayCache = s.data() || {}; announce(); }); };
@@ -485,41 +542,22 @@ function startGlobal() {
     if (firstScores) { firstScores = false; return; }
     for (const ch of s.docChanges()) if (ch.type === 'added' && !ch.doc.metadata.hasPendingWrites) emitLocal('activity', activityItem(ch.doc));
   });
-  // Lobby chat.
-  const lq = F.rtdbQuery(F.ref(rt, 'lobby'), F.limitToLast(60));
-  F.rtdbGet(lq).then((s) => {
-    lobby = []; let lastKey = null;
-    s.forEach((c) => { lobby.push(lobbyMsg(c.key, c.val())); lastKey = c.key; });
-    resolveLobby();
-    const live = lastKey ? F.rtdbQuery(F.ref(rt, 'lobby'), F.orderByKey(), F.rtdbStartAfter(lastKey)) : F.rtdbQuery(F.ref(rt, 'lobby'), F.limitToLast(1));
-    let skipFirst = !lastKey;
-    F.onChildAdded(live, (c) => {
-      const v = c.val();
-      if (skipFirst) { skipFirst = false; if (now() - v.at > 5000) return; }
-      const m = lobbyMsg(c.key, v); lobby.push(m); emitLocal('chat:lobby', m);
-    });
-  }).catch(() => { lobby = []; resolveLobby(); });
-  // Presence for this tab.
-  F.onValue(F.ref(rt, '.info/connected'), (s) => { if (s.val()) { setPresence(); emitLocal('connect'); } });
-  addEventListener('beforeunload', () => { connRef && F.remove(connRef); visitorRef && F.remove(visitorRef); });
+  // Lobby chat: the latest 60 messages, then each new one.
+  let firstLobby = true;
+  F.onSnapshot(F.query(F.collection(db, 'lobby'), F.orderBy('at', 'desc'), F.limit(60)), (s) => {
+    if (firstLobby) { firstLobby = false; lobby = s.docs.slice().reverse().map(lobbyMsg); resolveLobby(); return; }
+    const added = s.docChanges().filter((ch) => ch.type === 'added').map((ch) => lobbyMsg(ch.doc)).sort((a, b) => a.at - b.at);
+    for (const m of added) { lobby.push(m); emitLocal('chat:lobby', m); }
+    if (lobby.length > 200) lobby = lobby.slice(-100);
+  }, () => { lobby = lobby || []; resolveLobby(); });
+  setPresence(); emitLocal('connect');
+  addEventListener('pagehide', () => { if (match && me) leaveMatchDoc(match.id); dropPresence(); });
+  addEventListener('pageshow', (e) => { if (e.persisted) setPresence(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') beat(); });
   startUser();
 }
 
-function setPresence() {
-  if (me) {
-    if (visitorRef) { F.remove(visitorRef); visitorRef = null; }
-    if (!connRef || !connRef.toString().includes(`/online/${me.uid}/`)) { connRef && F.remove(connRef); connRef = F.push(F.ref(rt, `online/${me.uid}`)); }
-    F.onDisconnect(connRef).remove();
-    F.set(connRef, { at: F.rtdbTimestamp(), game: myGame, u: snap(me) });
-  } else {
-    if (connRef) { F.remove(connRef); connRef = null; }
-    if (!visitorRef) visitorRef = F.ref(rt, 'visitors/' + Math.random().toString(36).slice(2) + Date.now().toString(36));
-    F.onDisconnect(visitorRef).remove();
-    F.set(visitorRef, true);
-  }
-}
-
-// Listeners that belong to the signed-in player.
+// ---- listeners that belong to the signed-in player
 const incoming = new Map(); // inviteId -> { from, ... }
 const outgoing = new Map(); // inviteId -> { to, timer, u }
 function startUser() {
@@ -528,66 +566,91 @@ function startUser() {
   const uid = me.uid, opened = now();
   inboxReady = new Promise((r) => { resolveInbox = r; });
   let prevInbox = null;
-  userOffs.push(F.onValue(F.ref(rt, `inbox/${uid}`), (s) => {
-    const next = s.val() || {};
+  userOffs.push(F.onSnapshot(F.collection(db, 'users', uid, 'inbox'), (s) => {
+    const next = {};
+    s.forEach((d) => { const v = d.data(EST); next[d.id] = { ...v, at: ms(v.at) }; });
     if (prevInbox) for (const [other, c] of Object.entries(next)) {
       const old = prevInbox[other];
       if (!c.mine && (!old || c.at > old.at)) emitLocal('chat:dm', { id: 'i' + c.at, body: c.last, at: c.at, from: pub(other, c.u), to: pub(uid, me) });
     }
     inbox = next; prevInbox = next; resolveInbox();
-  }));
-  userOffs.push(F.onChildAdded(F.ref(rt, `notify/${uid}`), (c) => {
-    const v = c.val(); F.remove(c.ref).catch(() => {});
-    if (v.at > opened - 60e3) emitLocal('notify', { kind: v.kind, user: pub(v.from, v.u), text: v.text });
-  }));
-  userOffs.push(F.onChildAdded(F.ref(rt, `invites/${uid}`), (c) => {
-    const v = c.val();
-    if (now() - v.at > INVITE_MS) { F.remove(c.ref).catch(() => {}); return; }
-    incoming.set(c.key, v);
-    emitLocal('invite', { id: c.key, game: v.game, at: v.at, expiresAt: v.at + INVITE_MS - serverOffset, from: pub(v.from, v.u) });
-  }));
-  userOffs.push(F.onChildRemoved(F.ref(rt, `invites/${uid}`), (c) => { if (incoming.delete(c.key)) emitLocal('invite:update', { id: c.key, state: 'cancelled' }); }));
-  userOffs.push(F.onChildAdded(F.ref(rt, `replies/${uid}`), (c) => {
-    const v = c.val(); F.remove(c.ref).catch(() => {});
-    const out = outgoing.get(c.key); if (!out) return;
-    clearTimeout(out.timer); outgoing.delete(c.key);
-    const by = pub(v.by.id, v.by);
-    emitLocal('invite:update', { id: c.key, state: v.state, by });
-    if (v.state === 'accepted') startMatch({ id: v.match, game: v.game, seed: v.seed, role: 'host', opponent: by, oppId: v.by.id });
-  }));
+  }, () => { inbox = {}; resolveInbox(); }));
+  userOffs.push(F.onSnapshot(F.query(F.collection(db, 'notify'), F.where('to', '==', uid)), (s) => {
+    for (const ch of s.docChanges()) {
+      if (ch.type !== 'added') continue;
+      const v = ch.doc.data(EST); F.deleteDoc(ch.doc.ref).catch(() => {});
+      if (ms(v.at) > opened - 60e3) emitLocal('notify', { kind: v.kind, user: pub(v.from, v.u), text: v.text });
+    }
+  }, () => {}));
+  // Invites to me.
+  userOffs.push(F.onSnapshot(F.query(F.collection(db, 'invites'), F.where('to', '==', uid)), (s) => {
+    for (const ch of s.docChanges()) {
+      const id = ch.doc.id, v = ch.doc.data(EST), at = ms(v.at);
+      if (ch.type === 'removed') { if (incoming.delete(id)) emitLocal('invite:update', { id, state: 'cancelled' }); continue; }
+      if (v.state !== 'pending' || incoming.has(id)) continue;
+      if (now() - at > INVITE_MS) { F.deleteDoc(ch.doc.ref).catch(() => {}); continue; }
+      incoming.set(id, { ...v, at });
+      emitLocal('invite', { id, game: v.game, at, expiresAt: at + INVITE_MS - serverOffset, from: pub(v.from, v.u) });
+    }
+  }, (e) => console.warn('invites', e.code || e.message)));
+  // Answers to my invites.
+  userOffs.push(F.onSnapshot(F.query(F.collection(db, 'invites'), F.where('from', '==', uid)), (s) => {
+    for (const ch of s.docChanges()) {
+      if (ch.type === 'removed') continue;
+      const id = ch.doc.id, v = ch.doc.data();
+      if (v.state === 'pending') continue;
+      F.deleteDoc(ch.doc.ref).catch(() => {});
+      const out = outgoing.get(id); if (!out) continue;
+      clearTimeout(out.timer); outgoing.delete(id);
+      const by = pub(v.by.id, v.by);
+      emitLocal('invite:update', { id, state: v.state, by });
+      if (v.state === 'accepted') startMatch({ id: v.match, game: v.game, seed: v.seed, role: 'host', opponent: by, oppId: v.by.id });
+    }
+  }, (e) => console.warn('replies', e.code || e.message)));
 }
 function stopUser() {
   userOffs.forEach((f) => f()); userOffs = [];
-  incoming.clear(); for (const o of outgoing.values()) clearTimeout(o.timer); outgoing.clear();
+  incoming.clear();
+  for (const [id, o] of outgoing) { clearTimeout(o.timer); F.deleteDoc(F.doc(db, 'invites', id)).catch(() => {}); }
+  outgoing.clear();
   endMatchWatch();
 }
 function restart() { setPresence(); startUser(); announce(); }
 
-// Matches
-let match = null, matchOffs = [];
+// ---- matches: matches/{id}, and matches/{id}/p/{uid} that each player writes
+// their game's progress to. Writes are bundled to about one a second.
+let match = null, matchOffs = [], relayBuf = null, relayT = null;
+const pDoc = (mid, uid) => F.doc(db, 'matches', mid, 'p', uid);
+const leaveMatchDoc = (mid) => F.setDoc(pDoc(mid, me.uid), { left: true }, { merge: true }).catch(() => {});
+function flushRelay() {
+  relayT = null;
+  if (!relayBuf || !match || !me) { relayBuf = null; return; }
+  const data = relayBuf; relayBuf = null;
+  F.setDoc(pDoc(match.id, me.uid), data, { merge: true }).catch((e) => console.warn('relay', e.code || e.message));
+}
 function startMatch(m) {
   endMatchWatch();
   match = m;
-  const base = `matches/${m.id}`;
-  F.onDisconnect(F.ref(rt, `${base}/left/${me.uid}`)).set(true);
   const sent = {};
-  matchOffs.push(F.onValue(F.ref(rt, `${base}/relay/${m.oppId}`), (s) => {
-    const v = s.val() || {}; const diff = {};
+  matchOffs.push(F.onSnapshot(pDoc(m.id, m.oppId), (s) => {
+    if (!s.exists()) return;
+    const { left, ...v } = s.data(); const diff = {};
     for (const [k, x] of Object.entries(v)) { const j = JSON.stringify(x); if (sent[k] !== j) { sent[k] = j; diff[k] = x; } }
     if (Object.keys(diff).length) emitLocal('match:relay', { id: m.id, data: diff });
-  }));
+    if (left) ended('left');
+  }, (e) => console.warn('match', e.code || e.message)));
   const ended = (reason) => { if (match?.id !== m.id) return; emitLocal('match:end', { id: m.id, reason, by: m.opponent }); endMatchWatch(); };
-  matchOffs.push(F.onValue(F.ref(rt, `${base}/left/${m.oppId}`), (s) => { if (s.val()) ended('left'); }));
-  let seen = false;
-  matchOffs.push(F.onValue(F.ref(rt, `online/${m.oppId}`), (s) => { if (s.exists()) seen = true; else if (seen) ended('offline'); }));
+  // The opponent closed the page without leaving: their heartbeat stops.
+  const t = setInterval(() => { if (match?.id === m.id && !onlineMap[m.oppId]) ended('offline'); }, 15e3);
+  matchOffs.push(() => clearInterval(t));
   const { oppId, ...out } = m;
   emitLocal('match:start', out);
 }
-function endMatchWatch() { matchOffs.forEach((f) => f()); matchOffs = []; if (match && me) F.onDisconnect(F.ref(rt, `matches/${match.id}/left/${me.uid}`)).cancel(); match = null; }
+function endMatchWatch() { matchOffs.forEach((f) => f()); matchOffs = []; clearTimeout(relayT); relayT = null; relayBuf = null; match = null; }
 
 async function handleEmit(ev, data = {}, ack = () => {}) {
   try {
-    if (ev === 'status') { myGame = data.game || null; if (connRef && me) F.update(connRef, { game: myGame }); return; }
+    if (ev === 'status') { myGame = data.game || null; if (me) beat(); return; }
     if (ev === 'chat:lobby') return ack(await sendLobby(data));
     if (ev === 'chat:dm') return ack(await sendDM(data));
     if (ev === 'invite:send') {
@@ -596,36 +659,40 @@ async function handleEmit(ev, data = {}, ack = () => {}) {
       const uid = await uidOf(data.to);
       if (!uid || uid === me.uid) return ack({ error: 'Pick another player.' });
       if (!onlineMap[uid]) return ack({ error: 'That player is offline right now.' });
-      const r = F.push(F.ref(rt, `invites/${uid}`));
-      await F.set(r, { from: me.uid, game: data.game, at: F.rtdbTimestamp(), u: snap(me) });
+      const r = F.doc(F.collection(db, 'invites'));
+      await F.setDoc(r, { from: me.uid, to: uid, game: data.game, state: 'pending', at: F.serverTimestamp(), u: snap(me) });
       const u = onlineMap[uid].u;
-      const timer = setTimeout(() => { if (outgoing.delete(r.key)) { F.remove(r).catch(() => {}); emitLocal('invite:update', { id: r.key, state: 'expired', by: pub(uid, u) }); } }, INVITE_MS);
-      outgoing.set(r.key, { to: uid, timer });
-      return ack({ ok: true, id: r.key });
+      const timer = setTimeout(() => { if (outgoing.delete(r.id)) { F.deleteDoc(r).catch(() => {}); emitLocal('invite:update', { id: r.id, state: 'expired', by: pub(uid, u) }); } }, INVITE_MS);
+      outgoing.set(r.id, { to: uid, timer });
+      return ack({ ok: true, id: r.id });
     }
-    if (ev === 'invite:cancel') { const o = outgoing.get(data.id); if (o) { clearTimeout(o.timer); outgoing.delete(data.id); await F.remove(F.ref(rt, `invites/${o.to}/${data.id}`)); } return; }
+    if (ev === 'invite:cancel') { const o = outgoing.get(data.id); if (o) { clearTimeout(o.timer); outgoing.delete(data.id); await F.deleteDoc(F.doc(db, 'invites', data.id)); } return; }
     if (ev === 'invite:respond') {
       const inv = incoming.get(data.id);
       if (!inv || now() - inv.at > INVITE_MS) return ack({ error: 'This invite has expired.' });
       incoming.delete(data.id);
       const by = { id: me.uid, ...snap(me) };
-      if (!data.accept) {
-        await F.set(F.ref(rt, `replies/${inv.from}/${data.id}`), { state: 'declined', by });
-        await F.remove(F.ref(rt, `invites/${me.uid}/${data.id}`));
-        return ack({ ok: true });
-      }
-      if (!onlineMap[inv.from]) { F.remove(F.ref(rt, `invites/${me.uid}/${data.id}`)); return ack({ error: `${inv.u.displayName} went offline.` }); }
-      const mref = F.push(F.ref(rt, 'matches'));
+      const ref = F.doc(db, 'invites', data.id);
+      if (!data.accept) { await F.updateDoc(ref, { state: 'declined', by }); return ack({ ok: true }); }
+      if (!onlineMap[inv.from]) { F.updateDoc(ref, { state: 'declined', by }).catch(() => {}); return ack({ error: `${inv.u.displayName} went offline.` }); }
+      const mref = F.doc(F.collection(db, 'matches'));
       const seed = 1 + Math.floor(Math.random() * 2147483646);
-      await F.set(mref, { game: inv.game, seed, host: inv.from, guest: me.uid, at: F.rtdbTimestamp() });
-      await F.set(F.ref(rt, `replies/${inv.from}/${data.id}`), { state: 'accepted', by, match: mref.key, game: inv.game, seed });
-      await F.remove(F.ref(rt, `invites/${me.uid}/${data.id}`));
+      const b = F.writeBatch(db);
+      b.set(mref, { game: inv.game, seed, host: inv.from, guest: me.uid, invite: data.id, at: F.serverTimestamp() });
+      b.update(ref, { state: 'accepted', by, match: mref.id, seed });
+      await b.commit();
       ack({ ok: true });
-      startMatch({ id: mref.key, game: inv.game, seed, role: 'guest', opponent: pub(inv.from, inv.u), oppId: inv.from });
+      startMatch({ id: mref.id, game: inv.game, seed, role: 'guest', opponent: pub(inv.from, inv.u), oppId: inv.from });
       return;
     }
-    if (ev === 'match:relay') { if (match?.id === data.id && me) await F.update(F.ref(rt, `matches/${data.id}/relay/${me.uid}`), JSON.parse(JSON.stringify(data.data))); return; }
-    if (ev === 'match:leave') { if (match?.id === data.id && me) { await F.set(F.ref(rt, `matches/${data.id}/left/${me.uid}`), true); endMatchWatch(); } return; }
+    if (ev === 'match:relay') {
+      if (match?.id !== data.id || !me) return;
+      relayBuf = { ...(relayBuf || {}), ...JSON.parse(JSON.stringify(data.data)) };
+      if (data.data?.code || data.data?.progress?.done) { clearTimeout(relayT); flushRelay(); } // room codes and final scores go at once
+      else if (!relayT) relayT = setTimeout(flushRelay, 900);
+      return;
+    }
+    if (ev === 'match:leave') { if (match?.id === data.id && me) { const id = match.id; endMatchWatch(); await leaveMatchDoc(id); } return; }
   } catch (e) { console.warn(ev, e); ack({ error: e.message || 'Something went wrong.' }); }
 }
 

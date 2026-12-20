@@ -7,7 +7,7 @@
   "scripts": {
     "build:vendor": "esbuild tools/firebase-entry.js --bundle --format=esm --minify --target=es2020 --outfile=public/vendor/firebase.js",
     "serve": "firebase emulators:start --project demo-gamoria",
-    "deploy": "firebase deploy --only hosting,firestore:rules,database"
+    "deploy": "firebase deploy --only hosting,firestore:rules"
   },
   "devDependencies": {
     "esbuild": "^0.25.0",

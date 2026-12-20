@@ -10,8 +10,3 @@ export {
   query, where, orderBy, limit, startAt, endAt, onSnapshot, runTransaction, writeBatch, serverTimestamp, increment,
   getCountFromServer, Timestamp,
 } from 'firebase/firestore';
-export {
-  getDatabase, connectDatabaseEmulator, ref, set, update, remove, push, onValue, onChildAdded, onDisconnect,
-  serverTimestamp as rtdbTimestamp, query as rtdbQuery, limitToLast, orderByChild, get as rtdbGet, child, off,
-  increment as rtdbIncrement, startAfter as rtdbStartAfter, orderByKey, onChildRemoved, goOnline, goOffline,
-} from 'firebase/database';
