@@ -801,13 +801,42 @@ async function pagePlay(main, stale, id) {
 }
 
 // ------------------------------------------------------------------ boot
+// The page loader (in index.html) stays up until the fonts, the connection, the
+// first page's data and the images on screen have loaded. It gives up after 15 s.
+const loader = (() => {
+  const el = $('#loader'), bar = $('#ldBar'), msg = $('#ldMsg');
+  let pct = 8, closed = false;
+  const step = (p, text) => { if (closed || !el) return; pct = Math.max(pct, p); bar.style.width = pct + '%'; if (text) msg.textContent = text; };
+  const close = () => {
+    if (closed || !el) return; closed = true; clearTimeout(cap);
+    bar.style.width = '100%';
+    setTimeout(() => { el.classList.add('done'); setTimeout(() => el.remove(), 600); }, 250);
+  };
+  const cap = setTimeout(close, 15e3);
+  return { step, close };
+})();
+const withTimeout = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms))]);
+// Images in the first screenful, including lazy ones that are already in view.
+function screenImages() {
+  const imgs = [...document.querySelectorAll('#main img, #side img')]
+    .filter((i) => !i.complete && (i.loading !== 'lazy' || i.getBoundingClientRect().top < innerHeight));
+  return Promise.all(imgs.map((i) => new Promise((r) => { i.addEventListener('load', r, { once: true }); i.addEventListener('error', r, { once: true }); })));
+}
+
 (async function boot() {
   $('#main').innerHTML = '<div class="skel" style="height:380px;border-radius:24px"></div>';
+  const fonts = withTimeout(document.fonts?.ready || Promise.resolve(), 6e3).then(() => loader.step(30));
+  loader.step(15, 'Connecting');
   try { await backendReady(); }
-  catch (e) { console.error(e); $('#main').innerHTML = `<div class="empty-state" style="padding:80px 20px"><div class="big">🔌</div>Could not connect to Gamoria. Check your connection and reload.</div>`; return; }
+  catch (e) { console.error(e); loader.close(); $('#main').innerHTML = `<div class="empty-state" style="padding:80px 20px"><div class="big">🔌</div>Could not connect to Gamoria. Check your connection and reload.</div>`; return; }
+  loader.step(45, 'Loading games');
   S.me = currentUser(); S.token = S.me ? 'firebase' : null;
   connectSocket();
   refreshUnread();
   try { await loadGames(); } catch (e) {}
-  route();
+  loader.step(65, 'Getting the arena ready');
+  try { await route(); } catch (e) {}
+  loader.step(80, 'Loading images');
+  await withTimeout(Promise.all([fonts, screenImages(), document.readyState === 'complete' ? 0 : new Promise((r) => addEventListener('load', r, { once: true }))]), 8e3);
+  loader.close();
 })();
