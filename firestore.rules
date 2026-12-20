@@ -233,20 +233,21 @@ service cloud.firestore {
         && (resource == null || resource.data.at < request.time - duration.value(700, 'ms'));
     }
 
+    // The lobby chat is switched off: nothing can be read or written there.
     match /lobby/{id} {
-      allow read: if true;
-      allow create: if signedIn() && d().keys().hasOnly(['uid', 'body', 'at', 'u']) && d().uid == me()
-        && d().body is string && d().body.size() >= 1 && d().body.size() <= 500
-        && d().at == request.time && d().u == userSnap() && stamped();
+      allow read, write: if false;
     }
 
     // Private messages: dms/{uidA_uidB}/msgs/{id}, the two ids in sorted order.
+    // Only between two players where one follows the other.
+    function otherIn(conv) { return conv.split('_')[0] == me() ? conv.split('_')[1] : conv.split('_')[0]; }
+    function friends(o) { return exists(at('users/' + me() + '/following/' + o)) || exists(at('users/' + o + '/following/' + me())); }
     match /dms/{conv}/msgs/{id} {
       allow read: if signedIn() && me() in conv.split('_');
       allow create: if signedIn() && me() in conv.split('_') && conv.split('_').size() == 2
         && d().keys().hasOnly(['uid', 'body', 'at']) && d().uid == me()
         && d().body is string && d().body.size() >= 1 && d().body.size() <= 1000
-        && d().at == request.time && stamped();
+        && d().at == request.time && stamped() && friends(otherIn(conv));
     }
 
     match /notify/{id} {
