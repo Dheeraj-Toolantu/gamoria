@@ -5,7 +5,7 @@ A multiplayer game platform. Visitors play games in the browser on desktop or mo
 Games listed now:
 
 - **YODDHA – Rise of Legends**: 3D fighting game (from the Yodhha repository) with online 1v1 battles.
-- **GLASSBREAKER – Shatter Everything**: arcade glass brick-breaker with a 90-second live Versus race.
+- **ORBIX – Shatter Everything**: arcade glass brick-breaker with a 90-second live Versus race.
 
 ## Features
 
@@ -16,7 +16,7 @@ Games listed now:
 - Chat: a public lobby plus private messages, with unread counts.
 - Challenges: invite an online player to a game. They get 60 seconds to accept, then both are taken into the match.
   - Yoddha: the challenger's game opens an online room and the site passes the room code to the other player, who joins it automatically.
-  - Glassbreaker: both players get the same levels and see each other's score live. Highest score after 90 seconds wins.
+  - ORBIX: both players get the same levels and see each other's score live. Highest score after 90 seconds wins.
 
 ## How it is built
 

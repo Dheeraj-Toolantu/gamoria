@@ -21,7 +21,7 @@ export const GAMES = [
   },
   {
     id: 'glassbreaker',
-    name: 'GLASSBREAKER',
+    name: 'ORBIX',
     subtitle: 'Shatter Everything',
     genre: 'Arcade',
     tagline: 'Smash glass walls, chain combos, chase the high score.',

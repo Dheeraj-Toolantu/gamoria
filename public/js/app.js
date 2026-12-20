@@ -269,7 +269,7 @@ async function openEditProfile() {
     <div class="field"><label>Avatar</label><div class="av-pick">${S.avatars.map((x) => `<button type="button" data-a="${x}" class="${x === a ? 'on' : ''}">${x}</button>`).join('')}</div></div>
     <div class="field"><label>Colour</label><div class="col-pick">${S.colors.map((x) => `<button type="button" data-c="${x}" class="${x === c ? 'on' : ''}" style="background:${x}" aria-label="Colour ${x}"></button>`).join('')}</div></div>
     <div class="field"><label for="epName">Display name</label><input id="epName" maxlength="24" value="${esc(S.me.displayName)}"></div>
-    <div class="field"><label for="epBio">Bio</label><textarea id="epBio" rows="2" maxlength="160" placeholder="Main: Yoddha. Glass record holder.">${esc(S.me.bio)}</textarea></div>
+    <div class="field"><label for="epBio">Bio</label><textarea id="epBio" rows="2" maxlength="160" placeholder="Main: Yoddha. ORBIX record holder.">${esc(S.me.bio)}</textarea></div>
     <button class="btn primary block lg" id="epSave">Save</button>`);
   const prev = () => { $('#epPrev', m).innerHTML = av({ ...S.me, avatar: a, color: c }, 'xl', false); };
   $$('[data-a]', m).forEach((b) => b.onclick = () => { a = b.dataset.a; $$('[data-a]', m).forEach((x) => x.classList.toggle('on', x === b)); prev(); });
