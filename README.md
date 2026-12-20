@@ -5,8 +5,8 @@ A multiplayer game platform. Visitors play games in the browser on desktop or mo
 Games listed now:
 
 - **YODDHA – Rise of Legends**: 3D fighting game (from the Yodhha repository) with online 1v1 battles.
-- **ORBIX – Shatter Everything**: arcade glass brick-breaker with a 90-second live Versus race.
 - **GLASS BREAKER – Neon Runner**: neon 3D endless runner (a web port of the ShadowPlay Android game): smash glass by tapping, swipe to dodge. Single player.
+- **ORBIX – Shatter Everything**: arcade glass brick-breaker with a 90-second live Versus race.
 
 ## Features
 
