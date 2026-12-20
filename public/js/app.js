@@ -687,25 +687,65 @@ async function pagePlay(main, stale, id) {
   };
   const launch = () => {
     $('#launch')?.remove(); $('#waitBox')?.remove();
-    frame?.remove();
+    frame?.remove(); stage.classList.remove('fs-managed');
     frame = document.createElement('iframe');
     frame.src = `${g.url}?${params()}`;
     frame.title = g.name;
     frame.allow = 'fullscreen; autoplay; gamepad; clipboard-write; screen-wake-lock';
     frame.setAttribute('allowfullscreen', '');
     stage.append(frame);
-    frame.addEventListener('load', () => { try { frame.contentWindow.focus(); } catch (e) {} });
+    frame.addEventListener('load', () => { try { frame.contentWindow.focus(); } catch (e) {} tellFrame(); });
     setPlaying(id);
   };
   const waitFor = (text) => { stage.insertAdjacentHTML('beforeend', `<div class="wait" id="waitBox"><div><div class="spinner"></div><b>${esc(text)}</b><p style="color:var(--dim)">Hang tight, this only takes a moment.</p></div></div>`); };
 
-  $('#launch').onclick = () => { launch(); if (matchMedia('(max-width: 860px)').matches) goFull(); };
+  // Full screen. iPhone Safari has no Fullscreen API for anything but
+  // video, so there (or whenever the real API fails) the stage is pinned
+  // over the whole window instead ("pseudo" full screen).
+  const nativeFs = () => document.fullscreenElement || document.webkitFullscreenElement;
+  const isFull = () => !!nativeFs() || stage.classList.contains('pseudo-fs');
+  const tellFrame = () => frame?.contentWindow?.postMessage({ gamoria: 'fs', on: isFull() }, location.origin);
+  const enterPseudo = () => {
+    if (stage.classList.contains('pseudo-fs')) return;
+    stage.classList.add('pseudo-fs'); document.documentElement.classList.add('pfs-lock');
+    if (!$('#pfsExit', stage)) {
+      stage.insertAdjacentHTML('beforeend', `<button class="pfs-exit" id="pfsExit" aria-label="Exit full screen">${ic('x')}</button>`);
+      $('#pfsExit', stage).onclick = (e) => { e.stopPropagation(); exitFull(); };
+    }
+    scrollTo(0, 0); tellFrame();
+  };
+  const exitPseudo = () => {
+    if (!stage.classList.contains('pseudo-fs')) return;
+    stage.classList.remove('pseudo-fs'); document.documentElement.classList.remove('pfs-lock');
+    $('#pfsExit', stage)?.remove(); tellFrame();
+  };
+  const exitFull = () => {
+    if (nativeFs()) { try { (document.exitFullscreen || document.webkitExitFullscreen)?.call(document)?.catch?.(() => {}); } catch (e) {} }
+    exitPseudo();
+  };
+  const enterFull = async () => {
+    if (isFull()) return;
+    const req = stage.requestFullscreen || stage.webkitRequestFullscreen;
+    let ok = false;
+    if (req) {
+      // Some browsers leave the request hanging; don't wait forever.
+      try { await Promise.race([req.call(stage), new Promise((r) => setTimeout(r, 1200))]); ok = !!nativeFs(); } catch (e) {}
+      if (ok && g.orientation === 'landscape') await screen.orientation?.lock?.('landscape').catch(() => {});
+    }
+    if (!ok) enterPseudo();
+  };
+  const onFsChange = () => { if (!nativeFs()) { try { screen.orientation?.unlock?.(); } catch (e) {} } tellFrame(); };
+  document.addEventListener('fullscreenchange', onFsChange); document.addEventListener('webkitfullscreenchange', onFsChange);
+  const onKey = (e) => { if (e.key === 'Escape' && stage.classList.contains('pseudo-fs')) exitPseudo(); };
+  addEventListener('keydown', onKey);
+
   const goFull = async () => {
-    try { await (stage.requestFullscreen?.() || stage.webkitRequestFullscreen?.()); if (g.orientation === 'landscape') await screen.orientation?.lock?.('landscape').catch(() => {}); } catch (e) {}
     if (!frame) launch();
+    await enterFull();
     frame?.focus();
   };
-  $('#fsBtn').onclick = goFull;
+  $('#launch').onclick = () => { if (matchMedia('(max-width: 860px), (pointer: coarse) and (max-height: 600px)').matches) goFull(); else launch(); };
+  $('#fsBtn').onclick = () => { if (isFull()) exitFull(); else goFull(); };
   $('#reloadBtn').onclick = () => { if (frame) launch(); };
 
   if (match) {
@@ -729,6 +769,8 @@ async function pagePlay(main, stale, id) {
   const onMsg = async (e) => {
     if (!frame || e.source !== frame.contentWindow || e.origin !== location.origin) return;
     const d = e.data; if (!d || typeof d !== 'object' || !d.gamoria) return;
+    if (d.gamoria === 'fs-managed') { stage.classList.add('fs-managed'); return; }
+    if (d.gamoria === 'fullscreen') { const want = d.on ?? !isFull(); if (want) goFull(); else exitFull(); return; }
     if (d.gamoria === 'room' && match && match.role === 'host') sock.emit('match:relay', { id: match.id, data: { code: d.code } });
     if (d.gamoria === 'progress' && match) {
       sock.emit('match:relay', { id: match.id, data: { progress: { score: d.score, done: !!d.done, text: d.text } } });
@@ -749,7 +791,9 @@ async function pagePlay(main, stale, id) {
   addEventListener('message', onMsg);
   S.cleanup = () => {
     removeEventListener('message', onMsg);
-    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    exitFull();
+    document.removeEventListener('fullscreenchange', onFsChange); document.removeEventListener('webkitfullscreenchange', onFsChange);
+    removeEventListener('keydown', onKey);
     setPlaying(null);
     if (S.match && match && S.match.id === match.id) { sock.emit('match:leave', { id: match.id }); S.match = null; }
   };

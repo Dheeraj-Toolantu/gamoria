@@ -23,6 +23,9 @@ function score(game, res) {
 }
 
 function attach(game) {
+  // The game has its own full screen buttons (menu and pause), so the site
+  // can leave out its close button that would sit over the fight timer.
+  post('fs-managed', {});
   // Scores: local two-player versus on one screen has no single owner, and
   // practice/tutorial fights aren't scored.
   const showResults = game.showResults.bind(game);

@@ -51,12 +51,18 @@ const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in win
 
 // ---- full screen (mobile browsers)
 const docEl = document.documentElement;
-const fsElement = () => document.fullscreenElement || document.webkitFullscreenElement || null;
-const fsApi = docEl.requestFullscreen || docEl.webkitRequestFullscreen || null;
+// Inside the Gamoria site (an iframe) the site owns full screen: it can
+// also do it on iPhone, where the Fullscreen API is missing. The site tells
+// us whether it is full screen with a { gamoria: 'fs', on } message.
+const inGamoria = window.parent !== window && new URLSearchParams(location.search).has('embed');
+let siteFs = false;
+const fsElement = () => (inGamoria ? (siteFs ? docEl : null) : document.fullscreenElement || document.webkitFullscreenElement || null);
+const fsApi = inGamoria ? () => {} : docEl.requestFullscreen || docEl.webkitRequestFullscreen || null;
 // Installed web app or the Android app: already full screen. (Browser full screen also reports display-mode: fullscreen.)
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || (matchMedia('(display-mode: fullscreen)').matches && !fsElement()) || navigator.standalone === true || !!window.YoddhaNet;
 const isIOS = /iP(hone|od|ad)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 function enterFullscreen() {
+  if (inGamoria) { if (!siteFs) window.parent.postMessage({ gamoria: 'fullscreen', on: true }, location.origin); return; }
   if (!fsApi || fsElement() || isStandalone()) return;
   try {
     const r = fsApi.call(docEl, { navigationUI: 'hide' });
@@ -64,7 +70,7 @@ function enterFullscreen() {
     if (r && r.then) r.then(lock, () => {}); else setTimeout(lock, 300);
   } catch (e) {}
 }
-function exitFullscreen() { try { (document.exitFullscreen || document.webkitExitFullscreen)?.call(document)?.catch?.(() => {}); } catch (e) {} }
+function exitFullscreen() { if (inGamoria) { window.parent.postMessage({ gamoria: 'fullscreen', on: false }, location.origin); return; } try { (document.exitFullscreen || document.webkitExitFullscreen)?.call(document)?.catch?.(() => {}); } catch (e) {} }
 
 // ------------------------------------------------------------------ save data
 const SAVE_KEY = 'yoddha.save.v1';
@@ -608,6 +614,10 @@ class Game {
     }));
     $('#iosFsHint').hidden = !iosHint;
     document.addEventListener('fullscreenchange', update); document.addEventListener('webkitfullscreenchange', update);
+    if (inGamoria) addEventListener('message', (e) => {
+      if (e.source !== window.parent || e.data?.gamoria !== 'fs') return;
+      siteFs = !!e.data.on; if (!siteFs) this.wantFs = false; update();
+    });
     // Phones drop out of full screen with a swipe or the back gesture: the next tap brings it back.
     if (isTouch) addEventListener('pointerup', () => { if (this.wantFs && !fsElement()) enterFullscreen(); }, true);
     addEventListener('orientationchange', () => setTimeout(() => this.resize(), 300));
