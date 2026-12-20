@@ -196,7 +196,8 @@ function sendInvite(username, game) {
 }
 function openInvite({ game, username } = {}) {
   if (needLogin('Sign in to challenge other players.')) return;
-  let selGame = game || S.games[0]?.id;
+  const mpGames = S.games.filter((g) => g.multiplayer);
+  let selGame = mpGames.some((g) => g.id === game) ? game : mpGames[0]?.id;
   const draw = (filter = '') => {
     const others = S.online.filter((u) => u.id !== S.me.id && (!username || u.username === username))
       .filter((u) => !filter || (u.displayName + u.username).toLowerCase().includes(filter.toLowerCase()));
@@ -204,7 +205,7 @@ function openInvite({ game, username } = {}) {
       : `<div class="empty-state"><div class="big">🌙</div>${username ? 'This player is offline right now.' : 'No other players are online right now. Share Gamoria with a friend!'}</div>`;
   };
   const m = modal(`<h2>Challenge a player</h2><p class="sub">Pick a game, then invite someone who is online. They get 60 seconds to accept.</p>
-    <div class="game-pick">${S.games.map((g) => `<button data-g="${g.id}" class="${g.id === selGame ? 'on' : ''}"><img src="${g.cover}" alt=""><span>${esc(g.name)}</span></button>`).join('')}</div>
+    <div class="game-pick">${mpGames.map((g) => `<button data-g="${g.id}" class="${g.id === selGame ? 'on' : ''}"><img src="${g.cover}" alt=""><span>${esc(g.name)}</span></button>`).join('')}</div>
     ${username ? '' : `<div class="search" style="max-width:none;margin-bottom:10px">${ic('search')}<input id="invQ" placeholder="Search online players"></div>`}
     <div class="pick-list" id="invList">${draw()}</div>`, 'wide');
   $$('[data-g]', m).forEach((b) => b.onclick = () => { selGame = b.dataset.g; $$('[data-g]', m).forEach((x) => x.classList.toggle('on', x === b)); });
@@ -658,7 +659,7 @@ async function pagePlay(main, stale, id) {
       <div class="cover-launch" id="launch"><img src="${g.cover}" alt=""><div class="inner"><span class="play-ov"><span>${ic('play')}</span></span><b class="display" style="font-size:22px">Tap to play</b><span style="color:var(--dim)">${esc(g.controls)}</span></div></div>
     </div>
     <div class="play-grid">
-      <div class="panel about"><div class="panel-h"><h3>${ic('games')} About</h3></div><div class="panel-b"><p>${esc(g.description)}</p><dl class="kv"><dt>Genre</dt><dd>${esc(g.genre)}</dd><dt>Controls</dt><dd>${esc(g.controls)}</dd><dt>Multiplayer</dt><dd>${g.id === 'yoddha' ? 'Online 1v1 fights' : 'Live versus score race'}</dd></dl></div></div>
+      <div class="panel about"><div class="panel-h"><h3>${ic('games')} About</h3></div><div class="panel-b"><p>${esc(g.description)}</p><dl class="kv"><dt>Genre</dt><dd>${esc(g.genre)}</dd><dt>Controls</dt><dd>${esc(g.controls)}</dd><dt>Multiplayer</dt><dd>${!g.multiplayer ? 'Single player' : g.id === 'yoddha' ? 'Online 1v1 fights' : 'Live versus score race'}</dd></dl></div></div>
       <div class="panel"><div class="panel-h"><h3>${ic('target')} Your record</h3></div><div class="panel-b" id="myRec"></div></div>
       <div class="panel"><div class="panel-h"><h3>${ic('trophy')} Top scores</h3><div class="chips" id="gpPeriod">${[['day', 'Today'], ['month', 'Month'], ['all', 'All']].map(([k, l]) => `<button class="chip ${k === 'all' ? 'on' : ''}" style="padding:4px 10px;font-size:12px" data-p="${k}">${l}</button>`).join('')}</div></div><div class="panel-b rows" id="gpLb"></div></div>
     </div>`;

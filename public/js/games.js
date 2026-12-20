@@ -37,4 +37,22 @@ export const GAMES = [
     orientation: 'any',
     maxScore: 2000000,
   },
+  {
+    id: 'glassrunner',
+    name: 'GLASS BREAKER',
+    subtitle: 'Neon Runner',
+    genre: '3D Runner',
+    tagline: 'Sprint the neon road, smash the glass, dodge everything else.',
+    description:
+      'A neon 3D endless runner. Sprint down a three-lane road, tap glass panels to smash them with metal balls, and swipe to jump, slide and switch lanes past traffic, gaps, beams and trucks. Reinforced, crystal and armoured glass, boss walls every 1,000 m, power-ups, upgrades, five worlds to unlock, missions and a shop. The faster you go, the harder it gets.',
+    url: '/games/glassrunner/index.html',
+    cover: '/img/glassrunner-cover.svg',
+    accent: '#ff7a1a',
+    accent2: '#8b5cff',
+    tags: ['Runner', '3D', 'Endless', 'Missions'],
+    controls: 'Tap and swipe, or arrow keys and Space',
+    multiplayer: false,
+    orientation: 'portrait',
+    maxScore: 1000000,
+  },
 ];

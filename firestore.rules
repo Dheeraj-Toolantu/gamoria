@@ -12,7 +12,7 @@ service cloud.firestore {
     function signedIn() { return request.auth != null; }
     function me() { return request.auth.uid; }
     function at(p) { return path('/databases/' + database + '/documents/' + p); }
-    function caps() { return { 'yoddha': 20000, 'glassbreaker': 2000000 }; }
+    function caps() { return { 'yoddha': 20000, 'glassbreaker': 2000000, 'glassrunner': 1000000 }; }
     function avatars() { return ['🦁','🐯','🦊','🐺','🦅','🐉','🦂','🐼','🦄','🐙','👾','🤖','🥷','🧙','🦸','💀','👑','⚡','🔥','🌙']; }
     function colors() { return ['#ff8a1f','#4fd8ff','#7a3cff','#ff3d7f','#2fe37b','#ffd23f','#ff5a36','#3d7bff']; }
     function emailFor(lower) { return lower + '@players.gamoria.invalid'; }
@@ -261,7 +261,7 @@ service cloud.firestore {
     match /invites/{id} {
       allow read: if signedIn() && (resource.data.to == me() || resource.data.from == me());
       allow create: if signedIn() && d().keys().hasOnly(['from', 'to', 'game', 'state', 'at', 'u'])
-        && d().from == me() && d().to is string && d().to != me() && d().game in caps().keys()
+        && d().from == me() && d().to is string && d().to != me() && d().game in ['yoddha', 'glassbreaker']
         && d().state == 'pending' && d().at == request.time && d().u == userSnap();
       allow update: if signedIn() && resource.data.to == me() && resource.data.state == 'pending'
         && keysChanged().hasOnly(['state', 'by', 'match', 'seed']) && d().by.id == me()
