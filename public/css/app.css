@@ -255,7 +255,20 @@ main { min-height: 60vh; }
 /* iPhone: no Fullscreen API, so the stage covers the window instead. */
 .stage.pseudo-fs { position: fixed; inset: 0; z-index: 200; width: 100vw; height: 100vh; height: 100dvh; max-height: none; aspect-ratio: auto; border: 0; border-radius: 0; box-shadow: none; margin: 0; }
 html.pfs-lock, html.pfs-lock body { overflow: hidden; overscroll-behavior: none; height: 100%; }
-html.pfs-lock .tabbar, html.pfs-lock .head, html.pfs-lock .toasts { visibility: hidden; }
+html.pfs-lock .tabbar, html.pfs-lock .head { visibility: hidden; }
+/* In full screen, invites, dialogs and toasts stay on top of the game, at the top
+   of the screen where they don't cover touch controls. */
+html.pfs-lock .toasts { z-index: 320; top: max(12px, env(safe-area-inset-top)); bottom: auto; }
+html.pfs-lock .modal-back { z-index: 310; }
+html.pfs-lock .score-pop { z-index: 330; }
+.stage .wait:has(.chal-wait) { background: radial-gradient(ellipse at 50% 40%, #1b1240 0%, #07060f 70%); }
+.chal-wait { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.chal-wait b { font-size: 18px; }
+.chal-wait p { margin: 0; }
+.chal-wait .av { animation: chalPulse 1.6s ease-in-out infinite; }
+.chal-wait .wbar { width: min(260px, 70vw); height: 6px; border-radius: 6px; background: rgba(160, 140, 255, 0.16); overflow: hidden; margin: 6px 0 4px; }
+.chal-wait .wbar i { display: block; height: 100%; background: var(--grad); transform-origin: left; transition: transform 0.25s linear; }
+@keyframes chalPulse { 50% { transform: scale(1.08); box-shadow: 0 0 0 10px rgba(122, 60, 255, 0.12); } }
 .pfs-exit { position: absolute; z-index: 5; top: max(8px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: rgba(0, 0, 0, 0.45); border: 1px solid rgba(255, 255, 255, 0.25); color: #fff; opacity: 0.55; }
 .stage.fs-managed .pfs-exit { display: none; }
 .pfs-exit:active, .pfs-exit:hover { opacity: 1; }
@@ -485,6 +498,7 @@ html.pfs-lock .tabbar, html.pfs-lock .head, html.pfs-lock .toasts { visibility: 
   .table .hide-m { display: none; }
   .stage { aspect-ratio: 16 / 10; border-radius: 14px; }
   .toasts { left: 16px; right: 16px; align-items: stretch; }
+  html.pfs-lock .toasts { top: calc(max(12px, env(safe-area-inset-top)) + 44px); }
   .toast, .invite { max-width: none; width: auto; }
   .msg { max-width: 92%; }
 }

@@ -51,7 +51,7 @@ const ic = (n, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none"
 const S = {
   token: null,
   me: null, games: [], gmap: {}, stats: null, online: [], visitors: 0, lobby: null,
-  unread: 0, notes: [], seenNotes: 0, invites: new Map(), outgoing: new Map(), match: null,
+  unread: 0, notes: [], seenNotes: 0, invites: new Map(), outgoing: new Map(), match: null, pending: null,
   cleanup: null, avatars: [], colors: [],
 };
 
@@ -105,7 +105,7 @@ function modal(html, cls = '') {
   return back;
 }
 function closeModal() { $('#modalBack')?.remove(); }
-addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeModal(); closeMenus(); } });
+addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; if ($('#modalBack')) closeModal(); else if (FS.on && !FS.native()) FS.exit(); closeMenus(); });
 
 function needLogin(why) {
   if (S.me) return false;
@@ -136,7 +136,9 @@ function connectSocket() {
   sock.on('invite:update', onInviteUpdate);
   sock.on('match:start', (m) => {
     S.match = m; closeModal();
+    if (S.pending?.game === m.game) { S.outgoing.delete(S.pending.id); S.pending = null; }
     toast(`Match on! You vs <b>${esc(m.opponent.displayName)}</b> in ${esc(gameName(m.game))}`, 'ok', '⚔️');
+    if (onMatchHere?.(m)) return;
     go(`/play/${m.game}?match=${m.id}`);
   });
   sock.on('match:relay', ({ id, data }) => { if (S.match?.id === id) onRelay?.(data); });
@@ -148,7 +150,7 @@ function connectSocket() {
   sock.on('connect', () => { if (curGame) sock.emit('status', { game: curGame }); });
   sock.sync();
 }
-let onPresence, onActivity, onLobby, onDM, onRelay, onMatchEnd, curGame = null;
+let onPresence, onActivity, onLobby, onDM, onRelay, onMatchEnd, onMatchHere, onPending, curGame = null;
 function setPlaying(g) { curGame = g; sock?.emit('status', { game: g }); }
 
 function addNote(n) { S.notes.unshift({ ...n, at: Date.now() }); S.notes = S.notes.slice(0, 30); renderBadges(); }
@@ -167,9 +169,13 @@ function showInvite(inv) {
   const iv = setInterval(tick, 250); tick();
   const done = () => { clearInterval(iv); S.invites.delete(inv.id); el.classList.add('out'); setTimeout(() => el.remove(), 260); };
   $$('[data-r]', el).forEach((b) => b.onclick = () => {
-    sock.emit('invite:respond', { id: inv.id, accept: b.dataset.r === '1' }, (r) => { if (r?.error) toast(esc(r.error), 'bad'); });
+    const accept = b.dataset.r === '1', wasFull = FS.on;
+    // Accepting opens the game in full screen; it has to start from this tap.
+    if (accept) FS.enter(g?.orientation);
+    sock.emit('invite:respond', { id: inv.id, accept }, (r) => { if (r?.error) { toast(esc(r.error), 'bad'); if (accept && !wasFull && !location.pathname.startsWith('/play/')) FS.exit(); } });
     done();
   });
+  warmGame(g);
   S.invites.set(inv.id, { inv, done });
   $('#toasts').append(el);
   addNote({ kind: 'invite', user: inv.from, text: `${inv.from.displayName} invited you to ${g?.name || inv.game}` });
@@ -180,19 +186,38 @@ function onInviteUpdate({ id, state, by }) {
   const out = S.outgoing.get(id);
   if (!out) return;
   S.outgoing.delete(id); out.el?.remove();
+  if (S.pending?.id === id && state !== 'accepted') { S.pending = null; onPending?.(); }
   if (state === 'declined') toast(`${esc(by.displayName)} declined your challenge.`, 'bad', '🙅');
   if (state === 'expired') toast(`${esc(by?.displayName || 'The player')} didn't answer in time.`, '', '⌛');
 }
+// Sending a challenge opens the game straight away, in full screen (this
+// runs from the tap on "Send"), and waits there, so the match starts the
+// moment the rival accepts, however long they take.
 function sendInvite(username, game) {
   if (needLogin('Sign in to challenge other players.')) return;
+  const g = S.gmap[game];
+  const u = S.online.find((x) => x.username === username) || { username, displayName: username };
+  cancelPending();
+  closeModal();
+  const p = S.pending = { game, user: u, id: null, at: Date.now() };
+  warmGame(g);
+  FS.enter(g?.orientation);
+  go(`/play/${game}`);
   sock.emit('invite:send', { to: username, game }, (r) => {
-    if (r?.error) return toast(esc(r.error), 'bad');
-    closeModal();
-    const u = S.online.find((x) => x.username === username);
-    const el = toast(`Challenge sent to <b>${esc(u?.displayName || username)}</b>. Waiting for an answer… <button class="link" style="margin-left:6px">Cancel</button>`, '', '⚔️', 60e3);
-    $('button', el).onclick = () => { sock.emit('invite:cancel', { id: r.id }); S.outgoing.delete(r.id); el.remove(); };
-    S.outgoing.set(r.id, { el });
+    if (r?.error) {
+      toast(esc(r.error), 'bad');
+      if (S.pending === p) { S.pending = null; onPending?.(); }
+      return;
+    }
+    if (p.cancelled) { sock.emit('invite:cancel', { id: r.id }); return; }
+    p.id = r.id; S.outgoing.set(r.id, {});
+    p.onSent?.();
   });
+}
+function cancelPending() {
+  const p = S.pending; if (!p) return;
+  S.pending = null; p.cancelled = true;
+  if (p.id) { sock.emit('invite:cancel', { id: p.id }); S.outgoing.delete(p.id); }
 }
 function openInvite({ game, username } = {}) {
   if (needLogin('Sign in to challenge other players.')) return;
@@ -381,8 +406,9 @@ let routeSeq = 0;
 async function route(soft) {
   const seq = ++routeSeq;
   closeMenus(); if (!soft) closeModal();
-  S.cleanup?.(); S.cleanup = null; onPresence = onActivity = onLobby = onDM = onRelay = onMatchEnd = null;
+  S.cleanup?.(); S.cleanup = null; onPresence = onActivity = onLobby = onDM = onRelay = onMatchEnd = onMatchHere = onPending = null;
   const path = location.pathname;
+  if (!path.startsWith('/play/')) FS.exit();
   const main = $('#main');
   $('#shell').classList.remove('wide');
   renderChrome();
@@ -638,6 +664,59 @@ async function pageChat(main, stale, username) {
   if (matchMedia('(hover: hover)').matches) $('#msgIn').focus();
 }
 
+// ------------------------------------------------------------------ full screen
+// The whole page goes full screen and the game stage fills it, so invites,
+// dialogs and toasts stay visible on top of a game. Full screen stays on when
+// one game page replaces another (accepting a challenge mid-game). iPhone
+// Safari has no Fullscreen API, so there the stage is just pinned over the window.
+const FS = {
+  on: false, stage: null, listeners: new Set(), wasNative: false,
+  native: () => document.fullscreenElement || document.webkitFullscreenElement,
+  apply() {
+    const on = this.on && !!this.stage;
+    document.documentElement.classList.toggle('pfs-lock', on);
+    this.stage?.classList.toggle('pseudo-fs', on);
+    if (on) scrollTo(0, 0);
+    this.listeners.forEach((f) => f(this.on));
+  },
+  // Call straight from a tap or click: browsers only allow full screen then.
+  enter(orientation) {
+    if (this.on) return Promise.resolve();
+    this.on = true; this.apply();
+    const el = document.documentElement, req = el.requestFullscreen || el.webkitRequestFullscreen;
+    if (!req || this.native()) return Promise.resolve();
+    let p; try { p = req.call(el, { navigationUI: 'hide' }); } catch (e) { return Promise.resolve(); }
+    const lock = () => (orientation === 'landscape' ? screen.orientation?.lock?.('landscape').catch(() => {}) : null);
+    // Some browsers leave the request hanging; don't wait forever.
+    return Promise.race([Promise.resolve(p).then(lock, () => {}), new Promise((r) => setTimeout(r, 1200))]);
+  },
+  exit() {
+    if (!this.on) return;
+    this.on = false;
+    if (this.native()) { try { (document.exitFullscreen || document.webkitExitFullscreen)?.call(document)?.catch?.(() => {}); } catch (e) {} }
+    try { screen.orientation?.unlock?.(); } catch (e) {}
+    this.apply();
+  },
+  attach(stage) { this.stage = stage; this.apply(); },
+  // Leaves the page in full screen for the next game page; route() ends it
+  // when the next page isn't a game.
+  detach(stage) { if (this.stage === stage) this.stage = null; },
+};
+const onFsChange = () => { const n = !!FS.native(); if (FS.wasNative && !n) FS.exit(); FS.wasNative = n; };
+document.addEventListener('fullscreenchange', onFsChange); document.addEventListener('webkitfullscreenchange', onFsChange);
+
+// Start downloading a game's files as soon as a challenge for it shows up,
+// so the match opens without waiting for the network.
+const warmed = new Set();
+function warmGame(g) {
+  if (!g || warmed.has(g.id)) return; warmed.add(g.id);
+  for (const u of [g.url, ...(g.preload || [])]) {
+    const l = document.createElement('link'); l.rel = 'prefetch'; l.href = u;
+    if (/^https?:/.test(u) && !u.startsWith(location.origin)) l.crossOrigin = 'anonymous';
+    document.head.append(l);
+  }
+}
+
 // ------------------------------------------------------------------ play page
 async function pagePlay(main, stale, id) {
   if (!S.games.length) await loadGames();
@@ -646,17 +725,21 @@ async function pagePlay(main, stale, id) {
   if (stale()) return;
   $('#shell').classList.add('wide');
   const qs = new URLSearchParams(location.search);
-  const match = S.match && S.match.id === qs.get('match') && S.match.game === id ? S.match : null;
+  let match = S.match && S.match.id === qs.get('match') && S.match.game === id ? S.match : null;
   if (qs.get('match') && !match) history.replaceState({}, '', `/play/${id}`);
+  // A challenge this player sent for this game and is waiting on.
+  let waiting = !match && S.pending?.game === id ? S.pending : null;
+  let waitCode = null; // Yoddha: the room the challenger already opened
   let oppScore = 0;
+  const vsbar = (m) => `<div class="vsbar"><div class="p">${av(S.me, 'sm', false)}<div><b>You</b><span id="vsMe">${m.game === 'glassbreaker' ? '0' : 'ready'}</span></div></div><span class="vs">VS</span><div class="p">${av(m.opponent, 'sm', false)}<div><b>${esc(m.opponent.displayName)}</b><span id="vsOpp">${m.game === 'glassbreaker' ? '0' : 'connecting'}</span></div></div><span class="grow"></span><button class="btn sm danger" id="leaveMatch">${ic('x')} Leave match</button></div>`;
   main.style.setProperty('--ac', g.accent);
   main.innerHTML = `<div class="play-top" style="--ac:${g.accent}"><a class="icon-btn" href="/games" aria-label="Back to games">${ic('back')}</a><h1>${esc(g.name)}<small>${esc(g.subtitle)}</small></h1><span class="grow"></span>
-      ${g.multiplayer && !match ? `<button class="btn" data-act="invite" data-game="${g.id}">${ic('sword')} Challenge a player</button>` : ''}
+      ${g.multiplayer && !match && !waiting ? `<button class="btn" data-act="invite" data-game="${g.id}" id="chalBtn">${ic('sword')} Challenge a player</button>` : ''}
       <button class="btn" id="reloadBtn" title="Restart game">${ic('reload')}<span class="hide-m">Restart</span></button>
       <button class="btn primary" id="fsBtn">${ic('full')}<span class="hide-m">Full screen</span></button></div>
-    ${match ? `<div class="vsbar"><div class="p">${av(S.me, 'sm', false)}<div><b>You</b><span id="vsMe">${match.game === 'glassbreaker' ? '0' : 'ready'}</span></div></div><span class="vs">VS</span><div class="p">${av(match.opponent, 'sm', false)}<div><b>${esc(match.opponent.displayName)}</b><span id="vsOpp">${match.game === 'glassbreaker' ? '0' : 'connecting'}</span></div></div><span class="grow"></span><button class="btn sm danger" id="leaveMatch">${ic('x')} Leave match</button></div>` : ''}
+    <div id="vsSlot">${match ? vsbar(match) : ''}</div>
     <div class="stage" id="stage" style="--ac:${g.accent}">
-      <div class="cover-launch" id="launch"><img src="${g.cover}" alt=""><div class="inner"><span class="play-ov"><span>${ic('play')}</span></span><b class="display" style="font-size:22px">Tap to play</b><span style="color:var(--dim)">${esc(g.controls)}</span></div></div>
+      ${match || waiting ? '' : `<div class="cover-launch" id="launch"><img src="${g.cover}" alt=""><div class="inner"><span class="play-ov"><span>${ic('play')}</span></span><b class="display" style="font-size:22px">Tap to play</b><span style="color:var(--dim)">${esc(g.controls)}</span></div></div>`}
     </div>
     <div class="play-grid">
       <div class="panel about"><div class="panel-h"><h3>${ic('games')} About</h3></div><div class="panel-b"><p>${esc(g.description)}</p><dl class="kv"><dt>Genre</dt><dd>${esc(g.genre)}</dd><dt>Controls</dt><dd>${esc(g.controls)}</dd><dt>Multiplayer</dt><dd>${!g.multiplayer ? 'Single player' : g.id === 'yoddha' ? 'Online 1v1 fights' : 'Live versus score race'}</dd></dl></div></div>
@@ -683,78 +766,78 @@ async function pagePlay(main, stale, id) {
       p.set('match', match.id);
       if (g.id === 'glassbreaker') { p.set('mode', 'versus'); p.set('seed', match.seed); p.set('opp', match.opponent.displayName); }
       if (g.id === 'yoddha') { if (match.role === 'host') p.set('gm', 'host'); else { p.set('gm', 'join'); p.set('code', match.code); } }
-    }
+    } else if (waiting && g.id === 'yoddha') p.set('gm', 'host'); // open the room while the rival decides
     return p.toString();
   };
   const launch = () => {
-    $('#launch')?.remove(); $('#waitBox')?.remove();
+    $('#launch')?.remove(); if (!waiting) $('#waitBox')?.remove();
     frame?.remove(); stage.classList.remove('fs-managed');
     frame = document.createElement('iframe');
     frame.src = `${g.url}?${params()}`;
     frame.title = g.name;
     frame.allow = 'fullscreen; autoplay; gamepad; clipboard-write; screen-wake-lock';
     frame.setAttribute('allowfullscreen', '');
-    stage.append(frame);
+    stage.prepend(frame);
     frame.addEventListener('load', () => { try { frame.contentWindow.focus(); } catch (e) {} tellFrame(); });
     setPlaying(id);
   };
-  const waitFor = (text) => { stage.insertAdjacentHTML('beforeend', `<div class="wait" id="waitBox"><div><div class="spinner"></div><b>${esc(text)}</b><p style="color:var(--dim)">Hang tight, this only takes a moment.</p></div></div>`); };
+  const waitFor = (html) => { $('#waitBox')?.remove(); stage.insertAdjacentHTML('beforeend', `<div class="wait" id="waitBox"><div>${html}</div></div>`); };
+  const spinWait = (text) => waitFor(`<div class="spinner"></div><b>${esc(text)}</b><p style="color:var(--dim)">Hang tight, this only takes a moment.</p>`);
 
-  // Full screen. iPhone Safari has no Fullscreen API for anything but
-  // video, so there (or whenever the real API fails) the stage is pinned
-  // over the whole window instead ("pseudo" full screen).
-  const nativeFs = () => document.fullscreenElement || document.webkitFullscreenElement;
-  const isFull = () => !!nativeFs() || stage.classList.contains('pseudo-fs');
-  const tellFrame = () => frame?.contentWindow?.postMessage({ gamoria: 'fs', on: isFull() }, location.origin);
-  const enterPseudo = () => {
-    if (stage.classList.contains('pseudo-fs')) return;
-    stage.classList.add('pseudo-fs'); document.documentElement.classList.add('pfs-lock');
-    if (!$('#pfsExit', stage)) {
+  // Full screen (see FS above).
+  const tellFrame = () => frame?.contentWindow?.postMessage({ gamoria: 'fs', on: FS.on }, location.origin);
+  const onFs = (on) => {
+    if (on && !$('#pfsExit', stage)) {
       stage.insertAdjacentHTML('beforeend', `<button class="pfs-exit" id="pfsExit" aria-label="Exit full screen">${ic('x')}</button>`);
-      $('#pfsExit', stage).onclick = (e) => { e.stopPropagation(); exitFull(); };
-    }
-    scrollTo(0, 0); tellFrame();
+      $('#pfsExit', stage).onclick = (e) => { e.stopPropagation(); FS.exit(); };
+    } else if (!on) $('#pfsExit', stage)?.remove();
+    tellFrame();
   };
-  const exitPseudo = () => {
-    if (!stage.classList.contains('pseudo-fs')) return;
-    stage.classList.remove('pseudo-fs'); document.documentElement.classList.remove('pfs-lock');
-    $('#pfsExit', stage)?.remove(); tellFrame();
-  };
-  const exitFull = () => {
-    if (nativeFs()) { try { (document.exitFullscreen || document.webkitExitFullscreen)?.call(document)?.catch?.(() => {}); } catch (e) {} }
-    exitPseudo();
-  };
-  const enterFull = async () => {
-    if (isFull()) return;
-    const req = stage.requestFullscreen || stage.webkitRequestFullscreen;
-    let ok = false;
-    if (req) {
-      // Some browsers leave the request hanging; don't wait forever.
-      try { await Promise.race([req.call(stage), new Promise((r) => setTimeout(r, 1200))]); ok = !!nativeFs(); } catch (e) {}
-      if (ok && g.orientation === 'landscape') await screen.orientation?.lock?.('landscape').catch(() => {});
-    }
-    if (!ok) enterPseudo();
-  };
-  const onFsChange = () => { if (!nativeFs()) { try { screen.orientation?.unlock?.(); } catch (e) {} } tellFrame(); };
-  document.addEventListener('fullscreenchange', onFsChange); document.addEventListener('webkitfullscreenchange', onFsChange);
-  const onKey = (e) => { if (e.key === 'Escape' && stage.classList.contains('pseudo-fs')) exitPseudo(); };
-  addEventListener('keydown', onKey);
-
+  FS.listeners.add(onFs); FS.attach(stage);
   const goFull = async () => {
     if (!frame) launch();
-    await enterFull();
+    await FS.enter(g.orientation);
     frame?.focus();
   };
-  $('#launch').onclick = () => { if (matchMedia('(max-width: 860px), (pointer: coarse) and (max-height: 600px)').matches) goFull(); else launch(); };
-  $('#fsBtn').onclick = () => { if (isFull()) exitFull(); else goFull(); };
+  $('#launch') && ($('#launch').onclick = () => { if (matchMedia('(max-width: 860px), (pointer: coarse) and (max-height: 600px)').matches) goFull(); else launch(); });
+  $('#fsBtn').onclick = () => { if (FS.on) FS.exit(); else goFull(); };
   $('#reloadBtn').onclick = () => { if (frame) launch(); };
 
-  if (match) {
-    $('#launch').remove();
-    if (g.id === 'yoddha' && match.role === 'guest' && !match.code) waitFor(`Waiting for ${match.opponent.displayName} to open the arena…`);
-    else launch();
+  const startMatch = () => {
+    $('#vsSlot').innerHTML = vsbar(match); $('#chalBtn')?.remove();
     $('#leaveMatch').onclick = () => { sock.emit('match:leave', { id: match.id }); S.match = null; go(`/play/${id}`, true); };
+  };
+  if (match) {
+    startMatch();
+    if (g.id === 'yoddha' && match.role === 'guest' && !match.code) spinWait(`Waiting for ${match.opponent.displayName} to open the arena…`);
+    else launch();
   }
+
+  // Waiting on a challenge this player sent: the game page is already open
+  // (in full screen) so the match can start the moment the rival accepts.
+  if (waiting) {
+    const u = waiting.user;
+    waitFor(`<div class="chal-wait">${av(u, 'lg', false)}<b>Challenge sent to ${esc(u.displayName)}</b><p style="color:var(--dim)">The match starts as soon as they accept.</p><div class="wbar"><i id="wBar"></i></div><button class="btn sm ghost" id="wCancel">${ic('x')} Cancel challenge</button></div>`);
+    const since = waiting.at;
+    const tick = setInterval(() => { const b = $('#wBar'); if (!b) return clearInterval(tick); b.style.transform = `scaleX(${Math.max(0, 1 - (Date.now() - since) / 60e3)})`; }, 250);
+    $('#wCancel').onclick = () => { cancelPending(); rerender(); };
+    if (g.id === 'yoddha') { if (waiting.id) launch(); else waiting.onSent = () => { if (waiting && !frame) launch(); }; }
+    else setPlaying(id);
+  }
+  // The rival accepted: start here, without reloading the page.
+  onMatchHere = (m) => {
+    if (!waiting || m.game !== id) return false;
+    match = m; waiting = null;
+    history.replaceState({}, '', `/play/${id}?match=${m.id}`);
+    startMatch();
+    $('#waitBox')?.remove();
+    if (g.id === 'yoddha' && m.role === 'host' && frame) { if (waitCode) sock.emit('match:relay', { id: m.id, data: { code: waitCode } }); }
+    else launch();
+    frame?.focus();
+    return true;
+  };
+  // The rival declined, didn't answer, or the challenge failed.
+  onPending = () => { if (waiting) rerender(); };
 
   onRelay = (data) => {
     if (!match) return;
@@ -771,8 +854,11 @@ async function pagePlay(main, stale, id) {
     if (!frame || e.source !== frame.contentWindow || e.origin !== location.origin) return;
     const d = e.data; if (!d || typeof d !== 'object' || !d.gamoria) return;
     if (d.gamoria === 'fs-managed') { stage.classList.add('fs-managed'); return; }
-    if (d.gamoria === 'fullscreen') { const want = d.on ?? !isFull(); if (want) goFull(); else exitFull(); return; }
-    if (d.gamoria === 'room' && match && match.role === 'host') sock.emit('match:relay', { id: match.id, data: { code: d.code } });
+    if (d.gamoria === 'fullscreen') { const want = d.on ?? !FS.on; if (want) goFull(); else FS.exit(); return; }
+    if (d.gamoria === 'room') {
+      if (match && match.role === 'host') sock.emit('match:relay', { id: match.id, data: { code: d.code } });
+      else if (waiting) waitCode = d.code;
+    }
     if (d.gamoria === 'progress' && match) {
       sock.emit('match:relay', { id: match.id, data: { progress: { score: d.score, done: !!d.done, text: d.text } } });
       const el = $('#vsMe'); if (el) el.textContent = g.id === 'glassbreaker' ? fmt(d.score) + (d.done ? ' · done' : '') : d.text || '';
@@ -792,10 +878,10 @@ async function pagePlay(main, stale, id) {
   addEventListener('message', onMsg);
   S.cleanup = () => {
     removeEventListener('message', onMsg);
-    exitFull();
-    document.removeEventListener('fullscreenchange', onFsChange); document.removeEventListener('webkitfullscreenchange', onFsChange);
-    removeEventListener('keydown', onKey);
+    FS.listeners.delete(onFs); FS.detach(stage);
     setPlaying(null);
+    // Leaving the page while waiting gives up the challenge.
+    if (waiting && S.pending === waiting && location.pathname !== `/play/${id}`) cancelPending();
     if (S.match && match && S.match.id === match.id) { sock.emit('match:leave', { id: match.id }); S.match = null; }
   };
 }
