@@ -1,0 +1,290 @@
+rules_version = '2';
+
+// Gamoria data rules. There is no server: browsers write directly, so these
+// rules are what keep accounts, scores and counters honest.
+//
+// A score is saved in one transaction that writes the score document plus the
+// player's totals, every leaderboard entry and the site counters. Each of those
+// writes names the new score (lastScore) and is only accepted if its numbers
+// add up to exactly that score, so totals can't be inflated on their own.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+    function at(p) { return path('/databases/' + database + '/documents/' + p); }
+    function caps() { return { 'yoddha': 20000, 'glassbreaker': 2000000 }; }
+    function avatars() { return ['🦁','🐯','🦊','🐺','🦅','🐉','🦂','🐼','🦄','🐙','👾','🤖','🥷','🧙','🦸','💀','👑','⚡','🔥','🌙']; }
+    function colors() { return ['#ff8a1f','#4fd8ff','#7a3cff','#ff3d7f','#2fe37b','#ffd23f','#ff5a36','#3d7bff']; }
+    function emailFor(lower) { return lower + '@players.gamoria.invalid'; }
+    function d() { return request.resource.data; }
+    function keysChanged() { return resource == null ? d().keys() : d().diff(resource.data).affectedKeys(); }
+    function oldv(f) { return resource == null ? 0 : resource.data.get(f, 0); }
+
+    // Time keys in the platform's time zone (India, UTC+5:30), as the site computes them.
+    function pad(n) { return (n < 10 ? '0' : '') + string(n); }
+    function ymd(t) { return string(t.year()) + '-' + pad(t.month()) + '-' + pad(t.day()); }
+    function local(t) { return t + duration.value(330, 'm'); }
+    function keyAt(period, t) {
+      return period == 'all' ? 'all'
+        : period == 'day' ? ymd(local(t))
+        : period == 'month' ? string(local(t).year()) + '-' + pad(local(t).month())
+        : ymd(local(t) - duration.value(local(t).dayOfWeek() - 1, 'd'));
+    }
+    // Tolerate a few minutes of clock difference around midnight.
+    function keyOk(period, key) {
+      return key == keyAt(period, request.time)
+        || key == keyAt(period, request.time - duration.value(10, 'm'))
+        || key == keyAt(period, request.time + duration.value(10, 'm'));
+    }
+
+    // The score written in this same transaction.
+    function scoreAfter(id) { return getAfter(at('scores/' + id)).data; }
+    function isNewScore(id) { return !exists(at('scores/' + id)) && existsAfter(at('scores/' + id)) && scoreAfter(id).uid == me(); }
+    function maxOf(a, b) { return a > b ? a : b; }
+    function wonPts(s) { return s.won == true ? 1 : 0; }
+
+    // The name and avatar shown with a message, invite or presence must be the player's own.
+    function userSnap() {
+      let u = get(at('users/' + me())).data;
+      return { 'username': u.username, 'displayName': u.displayName, 'avatar': u.avatar, 'color': u.color };
+    }
+    // Chat messages also stamp rate/{uid} in the same write, at most one every 0.7 s.
+    function stamped() { return getAfter(at('rate/' + me())).data.at == request.time; }
+
+    function validProfile(p) {
+      return p.displayName is string && p.displayName.size() >= 1 && p.displayName.size() <= 24
+        && p.displayLower == p.displayName.lower()
+        && p.avatar in avatars() && p.color in colors()
+        && p.bio is string && p.bio.size() <= 160
+        && p.lastSeen is timestamp;
+    }
+
+    match /usernames/{name} {
+      allow read: if true;
+      allow create: if signedIn() && d().keys().hasOnly(['uid']) && d().uid == me()
+        && name.matches('^[a-z0-9_]{3,20}$')
+        && getAfter(at('users/' + me())).data.usernameLower == name;
+      allow delete: if signedIn() && resource.data.uid == me()
+        && getAfter(at('users/' + me())).data.usernameLower != name;
+    }
+
+    match /users/{uid} {
+      allow read: if true;
+
+      allow create: if signedIn() && me() == uid
+        && d().keys().hasOnly(['username', 'usernameLower', 'displayName', 'displayLower', 'avatar', 'color', 'bio', 'isGuest', 'createdAt', 'lastSeen', 'plays', 'totalScore', 'wins', 'best', 'followers', 'following'])
+        && validProfile(d())
+        && d().usernameLower == d().username.lower() && d().username.matches('^[A-Za-z0-9_]{3,20}$')
+        && getAfter(at('usernames/' + d().usernameLower)).data.uid == uid
+        && d().plays == 0 && d().totalScore == 0 && d().wins == 0 && d().best == {} && d().followers == 0 && d().following == 0
+        && d().createdAt == request.time
+        && (d().isGuest == true
+              ? request.auth.token.firebase.sign_in_provider == 'anonymous'
+              : request.auth.token.email == emailFor(d().usernameLower));
+
+      allow update: if signedIn() && (
+        (me() == uid && (profileEdit() || upgrade(uid) || scoreUpdate(uid) || followingUpdate(uid)))
+        || followersUpdate(uid));
+
+      function profileEdit() {
+        return keysChanged().hasOnly(['displayName', 'displayLower', 'avatar', 'color', 'bio', 'lastSeen']) && validProfile(d());
+      }
+      // A guest picks a username and password (their account was linked to an email/password login first).
+      function upgrade(uid) {
+        return keysChanged().hasOnly(['username', 'usernameLower', 'isGuest', 'displayName', 'displayLower'])
+          && resource.data.isGuest == true && d().isGuest == false
+          && d().usernameLower == d().username.lower() && d().username.matches('^[A-Za-z0-9_]{3,20}$')
+          && request.auth.token.email == emailFor(d().usernameLower)
+          && getAfter(at('usernames/' + d().usernameLower)).data.uid == uid
+          && validProfile(d());
+      }
+      function scoreUpdate(uid) {
+        let s = scoreAfter(d().lastScore);
+        let ob = resource.data.best.get(s.game, { 'best': 0, 'plays': 0 });
+        return keysChanged().hasOnly(['plays', 'totalScore', 'wins', 'best', 'lastScoreAt', 'lastScore'])
+          && isNewScore(d().lastScore)
+          && d().plays == resource.data.plays + 1
+          && d().totalScore == resource.data.totalScore + s.score
+          && d().wins == resource.data.wins + wonPts(s)
+          && d().best.diff(resource.data.best).affectedKeys().hasOnly([s.game])
+          && d().best[s.game] == { 'best': maxOf(s.score, ob.best), 'plays': ob.plays + 1 }
+          && d().lastScoreAt == request.time
+          && resource.data.get('lastScoreAt', timestamp.value(0)) < request.time - duration.value(4, 's');
+      }
+      function followingUpdate(uid) {
+        let f = d().lastFollow;
+        return keysChanged().hasOnly(['following', 'lastFollow'])
+          && ((d().following == resource.data.following + 1 && existsAfter(at('users/' + uid + '/following/' + f)) && !exists(at('users/' + uid + '/following/' + f)))
+           || (d().following == resource.data.following - 1 && !existsAfter(at('users/' + uid + '/following/' + f)) && exists(at('users/' + uid + '/following/' + f))));
+      }
+      function followersUpdate(uid) {
+        return me() != uid && keysChanged().hasOnly(['followers'])
+          && ((d().followers == resource.data.followers + 1 && existsAfter(at('users/' + uid + '/followers/' + me())) && !exists(at('users/' + uid + '/followers/' + me())))
+           || (d().followers == resource.data.followers - 1 && !existsAfter(at('users/' + uid + '/followers/' + me())) && exists(at('users/' + uid + '/followers/' + me()))));
+      }
+
+      match /scores/{sid} {
+        allow read: if true;
+        allow create: if signedIn() && me() == uid && isNewScore(sid) && d() == scoreAfter(sid);
+      }
+      match /following/{other} {
+        allow read: if true;
+        allow create: if signedIn() && me() == uid && other != uid
+          && getAfter(at('users/' + uid)).data.lastFollow == other
+          && d().keys().hasOnly(['at', 'user']) && d().at == request.time;
+        allow delete: if signedIn() && me() == uid;
+      }
+      // Private-message threads list: the owner reads it; the other player
+      // updates their row when they send a message.
+      match /inbox/{other} {
+        allow read: if signedIn() && me() == uid;
+        allow write: if signedIn() && (me() == uid || me() == other)
+          && request.resource.data.keys().hasOnly(['last', 'at', 'mine', 'unread', 'u']);
+        allow delete: if signedIn() && me() == uid;
+      }
+      match /followers/{f} {
+        allow read: if true;
+        allow create: if signedIn() && me() == f && f != uid && d().keys().hasOnly(['at', 'user']) && d().at == request.time;
+        allow delete: if signedIn() && me() == f;
+      }
+    }
+
+    match /scores/{sid} {
+      allow read: if true;
+      allow create: if signedIn() && d().uid == me()
+        && d().keys().hasOnly(['uid', 'game', 'score', 'mode', 'won', 'at', 'user'])
+        && d().game in caps().keys()
+        && d().score is int && d().score >= 0 && d().score <= caps()[d().game]
+        && d().mode in ['solo', 'versus', 'online', 'story', 'practice']
+        && (d().won == null || d().won is bool)
+        && d().at == request.time
+        && getAfter(at('users/' + me())).data.lastScore == sid
+        && d().user == {
+             'username': getAfter(at('users/' + me())).data.username,
+             'displayName': getAfter(at('users/' + me())).data.displayName,
+             'avatar': getAfter(at('users/' + me())).data.avatar,
+             'color': getAfter(at('users/' + me())).data.color };
+    }
+
+    // Leaderboards: lb/{game}__{period}__{key}/players/{uid}, game "all" for the overall board.
+    match /lb/{scope}/players/{uid} {
+      allow read: if true;
+      allow create, update: if signedIn() && me() == uid && lbWrite(scope);
+      // After a rename or profile edit, the player may refresh the name and avatar shown on their entries.
+      allow update: if signedIn() && me() == uid && keysChanged().hasOnly(['user'])
+        && d().user == {
+             'username': get(at('users/' + me())).data.username,
+             'displayName': get(at('users/' + me())).data.displayName,
+             'avatar': get(at('users/' + me())).data.avatar,
+             'color': get(at('users/' + me())).data.color };
+      function lbWrite(scope) {
+        let parts = scope.split('__');
+        let s = scoreAfter(d().lastScore);
+        return parts.size() == 3 && parts[0] in ['all', s.game] && parts[1] in ['day', 'week', 'month', 'all'] && keyOk(parts[1], parts[2])
+          && isNewScore(d().lastScore)
+          && d().keys().hasOnly(['total', 'best', 'plays', 'wins', 'user', 'lastScore', 'at'])
+          && d().total == oldv('total') + s.score
+          && d().best == maxOf(s.score, oldv('best'))
+          && d().plays == oldv('plays') + 1
+          && d().wins == oldv('wins') + wonPts(s)
+          && d().user == s.user
+          && d().at == request.time;
+      }
+    }
+
+    // Site counters: meta/stats (all time) and meta/day_YYYY-MM-DD.
+    match /meta/{id} {
+      allow read: if true;
+      allow create, update: if signedIn() && (id == 'stats' || (id.matches('^day_.*') && keyOk('day', id.split('_')[1])))
+        && (newPlayer(id) || newPlay());
+      function newPlayer(id) {
+        return id == 'stats' && keysChanged().hasOnly(['players', 'lastUser'])
+          && d().players == oldv('players') + 1 && d().lastUser == me()
+          && existsAfter(at('users/' + me())) && !exists(at('users/' + me()));
+      }
+      function newPlay() {
+        let s = scoreAfter(d().lastScore);
+        let pg = resource == null ? {} : resource.data.get('perGame', {});
+        return keysChanged().hasOnly(['plays', 'totalScore', 'perGame', 'lastScore'])
+          && isNewScore(d().lastScore)
+          && d().plays == oldv('plays') + 1
+          && d().totalScore == oldv('totalScore') + s.score
+          && d().perGame.diff(pg).affectedKeys().hasOnly([s.game])
+          && d().perGame[s.game] == pg.get(s.game, 0) + 1;
+      }
+    }
+
+    // ---------------------------------------------------------------- live features
+    // Presence: presence/{uid} for players and presence/v_<random> for visitors
+    // who haven't signed in. Each open tab rewrites its document every 25 s.
+    match /presence/{id} {
+      allow read: if true;
+      allow create, update: if (signedIn() && id == me()
+            && d().keys().hasOnly(['at', 'game', 'u']) && d().at == request.time
+            && (d().game == null || d().game in caps().keys()) && d().u == userSnap())
+        || (id.matches('^v_[a-z0-9]{8,30}$') && d().keys().hasOnly(['at', 'visitor'])
+            && d().visitor == true && d().at == request.time);
+      allow delete: if (signedIn() && id == me()) || id.matches('^v_[a-z0-9]{8,30}$');
+    }
+
+    match /rate/{uid} {
+      allow read: if signedIn() && me() == uid;
+      allow create, update: if signedIn() && me() == uid && d().keys().hasOnly(['at']) && d().at == request.time
+        && (resource == null || resource.data.at < request.time - duration.value(700, 'ms'));
+    }
+
+    match /lobby/{id} {
+      allow read: if true;
+      allow create: if signedIn() && d().keys().hasOnly(['uid', 'body', 'at', 'u']) && d().uid == me()
+        && d().body is string && d().body.size() >= 1 && d().body.size() <= 500
+        && d().at == request.time && d().u == userSnap() && stamped();
+    }
+
+    // Private messages: dms/{uidA_uidB}/msgs/{id}, the two ids in sorted order.
+    match /dms/{conv}/msgs/{id} {
+      allow read: if signedIn() && me() in conv.split('_');
+      allow create: if signedIn() && me() in conv.split('_') && conv.split('_').size() == 2
+        && d().keys().hasOnly(['uid', 'body', 'at']) && d().uid == me()
+        && d().body is string && d().body.size() >= 1 && d().body.size() <= 1000
+        && d().at == request.time && stamped();
+    }
+
+    match /notify/{id} {
+      allow read, delete: if signedIn() && resource.data.to == me();
+      allow create: if signedIn() && d().keys().hasOnly(['to', 'kind', 'from', 'at', 'u', 'text'])
+        && d().from == me() && d().to is string && d().to != me() && d().kind == 'follow'
+        && d().text is string && d().text.size() <= 120 && d().at == request.time && d().u == userSnap();
+    }
+
+    // Game invites. The invited player answers by updating the invite; on
+    // accept they also create the match in the same write.
+    match /invites/{id} {
+      allow read: if signedIn() && (resource.data.to == me() || resource.data.from == me());
+      allow create: if signedIn() && d().keys().hasOnly(['from', 'to', 'game', 'state', 'at', 'u'])
+        && d().from == me() && d().to is string && d().to != me() && d().game in caps().keys()
+        && d().state == 'pending' && d().at == request.time && d().u == userSnap();
+      allow update: if signedIn() && resource.data.to == me() && resource.data.state == 'pending'
+        && keysChanged().hasOnly(['state', 'by', 'match', 'seed']) && d().by.id == me()
+        && (d().state == 'declined'
+            || (d().state == 'accepted' && getAfter(at('matches/' + d().match)).data.guest == me()
+                && getAfter(at('matches/' + d().match)).data.seed == d().seed));
+      allow delete: if signedIn() && (resource.data.to == me() || resource.data.from == me());
+    }
+
+    match /matches/{mid} {
+      function inMatch(m) { return signedIn() && (m.host == me() || m.guest == me()); }
+      allow read: if inMatch(resource.data);
+      allow create: if signedIn() && d().keys().hasOnly(['game', 'seed', 'host', 'guest', 'invite', 'at'])
+        && d().guest == me() && d().at == request.time && d().seed is int
+        && get(at('invites/' + d().invite)).data.to == me()
+        && get(at('invites/' + d().invite)).data.from == d().host
+        && get(at('invites/' + d().invite)).data.game == d().game
+        && getAfter(at('invites/' + d().invite)).data.match == mid;
+      // Each player's game progress, read by the other player.
+      match /p/{uid} {
+        allow read: if inMatch(get(at('matches/' + mid)).data);
+        allow write: if signedIn() && uid == me() && inMatch(get(at('matches/' + mid)).data);
+      }
+    }
+  }
+}
