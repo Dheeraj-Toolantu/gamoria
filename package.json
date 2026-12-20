@@ -1,20 +1,16 @@
 {
   "name": "gamoria",
-  "version": "1.0.0",
-  "description": "Gamoria – a multiplayer game platform with leaderboards, followers, invites and chat",
-  "main": "server/index.js",
-  "type": "commonjs",
-  "scripts": {
-    "start": "node --no-warnings server/index.js",
-    "dev": "node --no-warnings --watch server/index.js"
-  },
-  "engines": {
-    "node": ">=22.13"
-  },
-  "license": "UNLICENSED",
+  "version": "2.0.0",
+  "description": "Gamoria – a multiplayer game platform on Firebase (Hosting, Authentication, Firestore, Realtime Database)",
   "private": true,
-  "dependencies": {
-    "express": "^4.22.3",
-    "socket.io": "^4.8.4"
+  "license": "UNLICENSED",
+  "scripts": {
+    "build:vendor": "esbuild tools/firebase-entry.js --bundle --format=esm --minify --target=es2020 --outfile=public/vendor/firebase.js",
+    "serve": "firebase emulators:start --project demo-gamoria",
+    "deploy": "firebase deploy --only hosting,firestore:rules,database"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "firebase": "^11.10.0"
   }
 }

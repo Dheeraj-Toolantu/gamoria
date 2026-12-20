@@ -1,4 +1,6 @@
-// Gamoria front end: a small single-page app with no build step.
+// Gamoria front end: a small single-page app with no build step. Data and
+// realtime events come from Firebase through ./backend.js.
+import { api as backendApi, socket as backendSocket, ready as backendReady, currentUser, watchDM } from './backend.js';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -47,25 +49,23 @@ const ic = (n, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none"
 
 // ------------------------------------------------------------------ state & api
 const S = {
-  token: localStorage.getItem('gm_token'),
+  token: null,
   me: null, games: [], gmap: {}, stats: null, online: [], visitors: 0, lobby: null,
   unread: 0, notes: [], seenNotes: 0, invites: new Map(), outgoing: new Map(), match: null,
   cleanup: null, avatars: [], colors: [],
 };
 
 async function api(path, opts = {}) {
-  const headers = { 'content-type': 'application/json' };
-  if (S.token) headers.authorization = 'Bearer ' + S.token;
-  const res = await fetch('/api' + path, { method: opts.method || 'GET', headers, body: opts.body ? JSON.stringify(opts.body) : undefined });
-  let data = {}; try { data = await res.json(); } catch (e) {}
-  if (res.status === 401 && S.token && !path.startsWith('/auth')) { setSession(null); }
-  if (!res.ok) throw Object.assign(new Error(data.error || 'Something went wrong.'), { status: res.status });
-  return data;
+  try { return await backendApi(path, opts); }
+  catch (e) {
+    if (e.status) throw e;
+    console.error(path, e);
+    throw Object.assign(new Error(e.code === 'permission-denied' ? 'That action was refused.' : 'Something went wrong. Check your connection and try again.'), { status: 500 });
+  }
 }
 
 function setSession(token, user) {
   S.token = token; S.me = user || null;
-  if (token) localStorage.setItem('gm_token', token); else localStorage.removeItem('gm_token');
   connectSocket();
   renderChrome();
   refreshUnread();
@@ -116,9 +116,8 @@ function needLogin(why) {
 // ------------------------------------------------------------------ socket
 let sock = null;
 function connectSocket() {
-  if (typeof io === 'undefined') return;
-  if (sock) { sock.removeAllListeners(); sock.disconnect(); }
-  sock = io({ auth: { token: S.token } });
+  sock = backendSocket;
+  sock.removeAllListeners();
   sock.on('stats', (s) => { S.stats = s; $('#onlineCount').textContent = fmt(s.online); updateStatTiles(); });
   sock.on('presence', ({ users, visitors }) => { S.online = users; S.visitors = visitors; renderSide(); onPresence?.(); });
   sock.on('activity', (a) => onActivity?.(a));
@@ -147,6 +146,7 @@ function connectSocket() {
     onMatchEnd?.();
   });
   sock.on('connect', () => { if (curGame) sock.emit('status', { game: curGame }); });
+  sock.sync();
 }
 let onPresence, onActivity, onLobby, onDM, onRelay, onMatchEnd, curGame = null;
 function setPlaying(g) { curGame = g; sock?.emit('status', { game: g }); }
@@ -612,23 +612,26 @@ async function pageChat(main, stale, username) {
   // Mobile: lobby is a thread too; show it when the user taps Lobby.
   $('#convs').addEventListener('click', (e) => { const a = e.target.closest('a.conv'); if (a && a.getAttribute('href') === '/chat' && location.pathname === '/chat') { e.preventDefault(); $('#chatBox').classList.add('in-thread'); } });
   const push = (m) => { const prev = thread.msgs[thread.msgs.length - 1]; if (!box.querySelector('.msg')) box.innerHTML = ''; box.insertAdjacentHTML('beforeend', msgHtml(m, prev)); thread.msgs.push(m); scrollEnd(box); };
+  const bump = (other, body, mine, unreadInc) => {
+    const c = convs.find((x) => x.user.id === other.id);
+    if (c) { c.last = { body, mine }; c.unread += unreadInc; convs.splice(convs.indexOf(c), 1); convs.unshift(c); }
+    else convs.unshift({ user: other, last: { body, mine }, unread: unreadInc });
+    $('#convs').innerHTML = convHtml();
+  };
   $('#compose').onsubmit = (e) => {
     e.preventDefault();
     const inp = $('#msgIn'); const body = inp.value.trim(); if (!body) return;
     if (!thread.user) return sendLobby(inp);
-    sock.emit('chat:dm', { to: thread.user.username, body }, (r) => { if (r?.error) toast(esc(r.error), 'bad'); });
+    const to = thread.user;
+    sock.emit('chat:dm', { to: to.username, body }, (r) => { if (r?.error) toast(esc(r.error), 'bad'); else bump(to, body, true, 0); });
     inp.value = '';
   };
+  if (thread.user) { const stop = watchDM(thread.user.username, push); S.cleanup = stop; }
   if (!thread.user) onLobby = (m) => { if (thread.msgs !== S.lobby) return; const prev = S.lobby[S.lobby.length - 2]; if (!box.querySelector('.msg')) box.innerHTML = ''; box.insertAdjacentHTML('beforeend', msgHtml(m, prev)); scrollEnd(box); };
   onDM = (m) => {
-    const other = m.from.id === S.me.id ? m.to : m.from;
-    const c = convs.find((x) => x.user.id === other.id);
-    const open = thread.user?.id === other.id;
-    if (c) { c.last = { body: m.body, mine: m.from.id === S.me.id }; if (!open && m.from.id !== S.me.id) c.unread++; convs.splice(convs.indexOf(c), 1); convs.unshift(c); }
-    else convs.unshift({ user: other, last: { body: m.body, mine: m.from.id === S.me.id }, unread: open ? 0 : 1 });
-    $('#convs').innerHTML = convHtml();
-    if (open) { push(m); if (m.from.id !== S.me.id) api(`/chat/dm/${encodeURIComponent(other.username)}/read`, { method: 'POST' }).catch(() => {}); return true; }
-    if (m.from.id !== S.me.id) { S.unread++; renderBadges(); }
+    const open = thread.user?.id === m.from.id;
+    bump(m.from, m.body, false, open ? 0 : 1);
+    if (!open) { S.unread++; renderBadges(); }
     return true;
   };
   if (matchMedia('(hover: hover)').matches) $('#msgIn').focus();
@@ -754,11 +757,11 @@ async function pagePlay(main, stale, id) {
 
 // ------------------------------------------------------------------ boot
 (async function boot() {
+  $('#main').innerHTML = '<div class="skel" style="height:380px;border-radius:24px"></div>';
+  try { await backendReady(); }
+  catch (e) { console.error(e); $('#main').innerHTML = `<div class="empty-state" style="padding:80px 20px"><div class="big">🔌</div>Could not connect to Gamoria. Check your connection and reload.</div>`; return; }
+  S.me = currentUser(); S.token = S.me ? 'firebase' : null;
   connectSocket();
-  if (S.token) {
-    try { const r = await api('/me'); S.me = r.user; S.avatars = r.avatars; S.colors = r.colors; }
-    catch (e) { if (e.status === 401) setSession(null); }
-  }
   refreshUnread();
   try { await loadGames(); } catch (e) {}
   route();

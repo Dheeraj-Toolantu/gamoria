@@ -1,7 +1,6 @@
-// The games listed on the platform. To add a game, put it under public/games/<id>/
-// and add an entry here; the site picks it up everywhere (home, library,
-// leaderboards, invites).
-module.exports = [
+// The games listed on the platform. To add a game, put it under public/games/<id>/,
+// add an entry here, and add its score limit to caps() in firestore.rules.
+export const GAMES = [
   {
     id: 'yoddha',
     name: 'YODDHA',
