@@ -115,7 +115,7 @@ const AUTH_ERRORS = {
   'auth/invalid-credential': 'Wrong username or password.', 'auth/wrong-password': 'Wrong username or password.', 'auth/user-not-found': 'Wrong username or password.',
   'auth/invalid-login-credentials': 'Wrong username or password.', 'auth/email-already-in-use': 'That username is taken.', 'auth/credential-already-in-use': 'That username is taken.',
   'auth/weak-password': 'Password must be at least 6 characters.', 'auth/too-many-requests': 'Too many attempts. Wait a few minutes.',
-  'auth/operation-not-allowed': 'This sign-in method is not turned on yet.', 'auth/network-request-failed': 'Network problem. Check your connection.',
+  'auth/operation-not-allowed': 'This sign-in method is not turned on yet.', 'auth/admin-restricted-operation': 'Guest play is not turned on yet. Create an account instead.', 'auth/network-request-failed': 'Network problem. Check your connection.',
 };
 const authErr = (e) => fail(AUTH_ERRORS[e.code] || e.message || 'Something went wrong.', e.code === 'auth/invalid-credential' ? 401 : 400);
 
