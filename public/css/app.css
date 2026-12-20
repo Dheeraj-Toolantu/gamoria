@@ -525,3 +525,6 @@ html.pfs-lock .score-pop { z-index: 330; }
   .spot { padding-top: 52px; }
   .spot .crown { left: 18px; right: auto; }
 }
+/* One-to-one chat: list headings and the composer when messaging isn't allowed */
+.conv-h { font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); padding: 12px 10px 6px; }
+.compose.locked { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; color: var(--dim); font-size: 14px; }
