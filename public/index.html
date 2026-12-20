@@ -7,13 +7,65 @@
 <title>Gamoria – Play, compete and connect</title>
 <meta name="description" content="Gamoria is a free game platform: play YODDHA, GLASS BREAKER and ORBIX in your browser, climb the leaderboards, follow players, chat and challenge friends to live matches.">
 <link rel="icon" href="/img/logo.svg" type="image/svg+xml">
-<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/img/icons/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="icon" href="/img/icons/favicon-16.png" type="image/png" sizes="16x16">
+<link rel="apple-touch-icon" href="/img/icons/apple-touch-icon.png" sizes="180x180">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Gamoria">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="/manifest.webmanifest?v=2">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Exo+2:wght@400;500;600;700;800&family=Orbitron:wght@600;700;800;900&display=swap" rel="stylesheet">
+<style>
+/* Page loader: inline so it shows before the stylesheet and fonts arrive. */
+#loader{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 40%,#1b1240 0%,#07060f 70%);color:#f3f0ff;font:600 13px/1.4 system-ui,sans-serif;transition:opacity .5s ease,visibility .5s}
+#loader.done{opacity:0;visibility:hidden}
+#loader .ld{display:flex;flex-direction:column;align-items:center;gap:22px}
+#loader .ring{position:relative;width:132px;height:132px}
+#loader .ring svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+#loader .hex{fill:none;stroke:url(#ldg);stroke-width:4;stroke-linejoin:round;stroke-dasharray:60 190;animation:ldDash 1.6s linear infinite;filter:drop-shadow(0 0 8px #7a3cff)}
+#loader .hex2{fill:none;stroke:rgba(160,140,255,.18);stroke-width:4;stroke-linejoin:round}
+#loader .orbit{animation:ldSpin 2.4s linear infinite;transform-origin:66px 66px}
+#loader .ring svg.pad{inset:auto;left:50%;top:50%;width:78px;height:78px;margin:-39px 0 0 -39px;animation:ldBob 1.2s ease-in-out infinite}
+#loader .pad .b{animation:ldBlink 1.2s infinite}
+#loader .pad .b2{animation-delay:.3s}#loader .pad .b3{animation-delay:.6s}#loader .pad .b4{animation-delay:.9s}
+#loader .title{font:900 20px/1 Orbitron,system-ui,sans-serif;letter-spacing:.32em;background:linear-gradient(90deg,#4fd8ff,#7a3cff,#ff3d7f,#4fd8ff);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:ldShine 3s linear infinite;padding-left:.32em}
+#loader .bar{width:220px;height:6px;border-radius:6px;background:rgba(160,140,255,.16);overflow:hidden}
+#loader .bar i{display:block;height:100%;width:8%;border-radius:6px;background:linear-gradient(90deg,#4fd8ff,#7a3cff,#ff3d7f);box-shadow:0 0 12px #7a3cff;transition:width .4s ease}
+#loader .msg{color:#a59fc7;letter-spacing:.12em;text-transform:uppercase;font-size:11px;min-height:16px}
+@keyframes ldDash{to{stroke-dashoffset:-250}}
+@keyframes ldSpin{to{transform:rotate(360deg)}}
+@keyframes ldBob{50%{transform:translateY(-5px) rotate(-4deg)}}
+@keyframes ldBlink{0%,100%{opacity:.35}20%{opacity:1}}
+@keyframes ldShine{to{background-position:300% 0}}
+@media (prefers-reduced-motion:reduce){#loader *{animation-duration:6s!important}}
+</style>
 <link rel="stylesheet" href="/css/app.css">
 </head>
 <body>
+<div id="loader" role="status" aria-live="polite" aria-label="Loading Gamoria">
+  <div class="ld">
+    <div class="ring">
+      <svg viewBox="0 0 132 132" aria-hidden="true">
+        <defs><linearGradient id="ldg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4fd8ff"/><stop offset=".5" stop-color="#7a3cff"/><stop offset="1" stop-color="#ff3d7f"/></linearGradient></defs>
+        <path class="hex2" d="M66 8 116 37v58L66 124 16 95V37Z"/>
+        <path class="hex" d="M66 8 116 37v58L66 124 16 95V37Z"/>
+        <g class="orbit"><circle cx="66" cy="2" r="4" fill="#4fd8ff"/><circle cx="66" cy="130" r="3" fill="#ff3d7f"/></g>
+      </svg>
+      <svg class="pad" viewBox="0 0 64 64" aria-hidden="true">
+        <path d="M18 18h28c8 0 13 6 14 14l2 13c1 6-6 10-11 5l-6-6H19l-6 6c-5 5-12 1-11-5l2-13c1-8 6-14 14-14Z" fill="#15122b" stroke="url(#ldg)" stroke-width="3" stroke-linejoin="round"/>
+        <path d="M20 26v10M15 31h10" stroke="#f3f0ff" stroke-width="3" stroke-linecap="round"/>
+        <circle class="b" cx="44" cy="26" r="2.6" fill="#4fd8ff"/><circle class="b b2" cx="50" cy="31" r="2.6" fill="#ff3d7f"/>
+        <circle class="b b3" cx="44" cy="36" r="2.6" fill="#ffd23f"/><circle class="b b4" cx="38" cy="31" r="2.6" fill="#7a3cff"/>
+      </svg>
+    </div>
+    <div class="title">GAMORIA</div>
+    <div class="bar"><i id="ldBar"></i></div>
+    <div class="msg" id="ldMsg">Loading</div>
+  </div>
+</div>
 <div class="bgfx" aria-hidden="true"><i></i><i></i><i></i></div>
 
 <header class="head">
@@ -37,6 +89,7 @@
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <div id="modalRoot"></div>
 
+<script>setTimeout(function(){var l=document.getElementById("loader");if(l)l.classList.add("done")},20000)</script>
 <script type="module" src="/js/app.js"></script>
 </body>
 </html>
