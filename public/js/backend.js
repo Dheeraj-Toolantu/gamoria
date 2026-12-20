@@ -655,7 +655,7 @@ async function handleEmit(ev, data = {}, ack = () => {}) {
     if (ev === 'chat:dm') return ack(await sendDM(data));
     if (ev === 'invite:send') {
       if (!me) return ack({ error: 'Sign in to invite players.' });
-      if (!GAMES.some((g) => g.id === data.game)) return ack({ error: 'Unknown game.' });
+      if (!GAMES.some((g) => g.id === data.game && g.multiplayer)) return ack({ error: 'That game has no multiplayer mode.' });
       const uid = await uidOf(data.to);
       if (!uid || uid === me.uid) return ack({ error: 'Pick another player.' });
       if (!onlineMap[uid]) return ack({ error: 'That player is offline right now.' });

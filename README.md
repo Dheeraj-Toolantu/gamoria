@@ -5,7 +5,8 @@ A multiplayer game platform. Visitors play games in the browser on desktop or mo
 Games listed now:
 
 - **YODDHA – Rise of Legends**: 3D fighting game (from the Yodhha repository) with online 1v1 battles.
-- **GLASSBREAKER – Shatter Everything**: arcade glass brick-breaker with a 90-second live Versus race.
+- **GLASS BREAKER – Neon Runner**: neon 3D endless runner (a web port of the ShadowPlay Android game): smash glass by tapping, swipe to dodge. Single player.
+- **ORBIX – Shatter Everything**: arcade glass brick-breaker with a 90-second live Versus race.
 
 ## Features
 
@@ -14,9 +15,9 @@ Games listed now:
 - Accounts: sign up with a username and password, or play as a guest (a guest can later pick a username and password and keep everything). Profiles with avatar, colour, bio, best scores and recent games.
 - Social: follow and unfollow players, follower and following lists, and a list of who is online and what they are playing.
 - Chat: a public lobby plus private messages, with unread counts.
-- Challenges: invite an online player to a game. They get 60 seconds to accept, then both are taken into the match.
+- Challenges: invite an online player to a multiplayer game. They get 60 seconds to accept, then both are taken into the match.
   - Yoddha: the challenger's game opens an online room and the site passes the room code to the other player, who joins it automatically.
-  - Glassbreaker: both players get the same levels and see each other's score live. Highest score after 90 seconds wins.
+  - ORBIX: both players get the same levels and see each other's score live. Highest score after 90 seconds wins.
 
 ## How it is built
 
@@ -80,7 +81,9 @@ public/              the website (served as-is)
   css/app.css        styles (desktop and mobile)
   vendor/firebase.js Firebase JS SDK bundle (rebuild with: npm install && npm run build:vendor)
   games/yoddha/      YODDHA, plus src/gamoria.js, the platform bridge
-  games/glassbreaker/
+  games/glassbreaker/ ORBIX
+  games/glassrunner/ GLASS BREAKER, ported from the Android app: src/ mirrors the Kotlin packages,
+                     src/gfx.js stands in for android.graphics, src/gamoria.js reports scores
 firestore.rules      Firestore security rules
 firebase.json        Hosting, rules and emulator settings
 ```

@@ -1,4 +1,4 @@
-// GLASSBREAKER – an arcade brick-breaker made of glass. Canvas 2D, no assets:
+// ORBIX – an arcade brick-breaker made of glass. Canvas 2D, no assets:
 // all art and sound are generated in code.
 (() => {
   'use strict';

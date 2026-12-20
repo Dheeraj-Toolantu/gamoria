@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0c0626">
+<title>GLASS BREAKER – Neon Runner</title>
+<style>
+  :root { --sat: env(safe-area-inset-top, 0px); --sab: env(safe-area-inset-bottom, 0px); }
+  html, body { margin: 0; height: 100%; background: #05030f; overflow: hidden; overscroll-behavior: none; }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+  #boot { position: fixed; inset: 0; display: grid; place-items: center; color: #9fb3e8; font: 700 18px system-ui, sans-serif; letter-spacing: .08em; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="boot">LOADING…</div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
