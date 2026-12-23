@@ -75,7 +75,7 @@ function exitFullscreen() { if (inGamoria) { window.parent.postMessage({ gamoria
 
 // ------------------------------------------------------------------ save data
 const SAVE_KEY = 'yoddha.save.v1';
-const DEFAULT_SAVE = () => ({ xp: 0, mastery: {}, ach: {}, story: { done: false, best: 0 }, stats: { wins: 0, matches: 0, parries: 0 }, settings: { music: 0.6, sfx: 0.85, quality: 'auto', shake: true, touch: 'auto', opacity: 0.85, size: 1, time: 60, rounds: 2, adaptive: true, brDay: true } });
+const DEFAULT_SAVE = () => ({ xp: 0, mastery: {}, ach: {}, story: { done: false, best: 0 }, stats: { wins: 0, matches: 0, parries: 0 }, settings: { music: 0.6, sfx: 0.85, quality: 'auto', shake: true, touch: 'auto', opacity: 0.85, size: 1, time: 60, rounds: 2, adaptive: true, brDay: true, fps: 'auto' } });
 function loadSave() {
   try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); if (s) { const d = DEFAULT_SAVE(); return { ...d, ...s, settings: { ...d.settings, ...s.settings }, stats: { ...d.stats, ...s.stats }, story: { ...d.story, ...s.story } }; } } catch (e) {}
   return DEFAULT_SAVE();
@@ -169,12 +169,16 @@ class Game {
   quality() {
     let q = this.save.settings.quality;
     if (q === 'auto') q = isTouch || Math.min(screen.width, screen.height) < 700 ? 'medium' : 'high';
-    return {
+    const P = {
       low: { pr: 1, shadows: 0, bloom: false, grade: false, detail: 0 },
       medium: { pr: Math.min(devicePixelRatio, 1.5), shadows: 1024, bloom: true, grade: true, detail: 1 },
       high: { pr: Math.min(devicePixelRatio, 2), shadows: 2048, bloom: true, grade: true, detail: 2 },
       ultra: { pr: Math.min(devicePixelRatio, 2.5), shadows: 4096, bloom: true, grade: true, detail: 2, ultra: true },
     }[q] || { pr: 1, shadows: 0, bloom: false, grade: false, detail: 0 };
+    // Phones and tablets, at any preset: cheaper shadow filtering, shadows redrawn every other
+    // frame and a resolution that eases down sooner (see adaptRes), to keep them cool.
+    if (isTouch) P.mobile = true;
+    return P;
   }
   // Adaptive resolution: if frames run slow for a few seconds the render scale steps down (never
   // below 60% of the preset), and climbs back when there is headroom. Settings stay as chosen.
@@ -184,12 +188,19 @@ class Game {
     if (A.acc < 2.5) return;
     const ms = (A.acc / A.n) * 1000; A.acc = 0; A.n = 0;
     let k = A.k;
-    // only when it is really struggling (under ~24 fps), and never softer than 80%: a blurry
-    // picture is worse than a few dropped frames
-    if (ms > 42 && k > 0.8) k = Math.max(0.8, k - 0.1);
+    if (this.q.mobile) {
+      // Phones: hold the frame rate cap. A phone that can't keep up is working flat out (and
+      // heating), so ease the render scale down sooner, to 70% at most, and back up with headroom.
+      const target = 1000 / (this.fpsCap() || 60);
+      if (ms > target * 1.3 && k > 0.7) k = Math.max(0.7, k - 0.1);
+      else if (ms < target * 1.12 && k < 1) k = Math.min(1, k + 0.1);
+    }
+    // desktop: only when it is really struggling (under ~24 fps), and never softer than 80%: a
+    // blurry picture is worse than a few dropped frames
+    else if (ms > 42 && k > 0.8) k = Math.max(0.8, k - 0.1);
     else if (ms < 22 && k < 1) k = Math.min(1, k + 0.1);
     if (k === A.k) return;
-    A.k = k; const pr = Math.max(1, this.q.pr * k);
+    A.k = k; const pr = Math.max(this.q.mobile ? 0.75 : 1, this.q.pr * k);
     this.renderer.setPixelRatio(pr); this.composer.setPixelRatio(pr); this.composer.setSize(innerWidth, innerHeight);
   }
   initRenderer() {
@@ -211,6 +222,9 @@ class Game {
     this.renderer.setPixelRatio(q.pr);
     this.renderer.setSize(innerWidth, innerHeight, false);
     this.renderer.shadowMap.enabled = q.shadows > 0;
+    // phones: plain PCF filtering, and the shadow map is redrawn every other frame (see loop)
+    this.renderer.shadowMap.type = q.mobile ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap; this.renderer.shadowMap.needsUpdate = true;
+    this.renderer.shadowMap.autoUpdate = !q.mobile;
     if (this.composer) this.composer.dispose?.();
     const rt = new THREE.WebGLRenderTarget(innerWidth * q.pr, innerHeight * q.pr, { type: THREE.HalfFloatType, samples: q.pr < 1.5 ? 4 : 2 });
     this.composer = new EffectComposer(this.renderer, rt);
@@ -331,7 +345,7 @@ class Game {
     // Settings fields
     const S = this.save.settings;
     const bind = (id, key, num) => { const el = $(id); const v = S[key]; if (el.type === 'checkbox') el.checked = !!v; else el.value = v; el.oninput = el.onchange = () => { S[key] = el.type === 'checkbox' ? el.checked : num ? +el.value : el.value; this.persist(); this.applySettings(key === 'quality'); }; };
-    bind('#sMusic', 'music', 1); bind('#sSfx', 'sfx', 1); bind('#sQuality', 'quality'); bind('#sShake', 'shake'); bind('#sTouch', 'touch'); bind('#sAdaptive', 'adaptive'); bind('#sBrDay', 'brDay');
+    bind('#sMusic', 'music', 1); bind('#sSfx', 'sfx', 1); bind('#sQuality', 'quality'); bind('#sShake', 'shake'); bind('#sTouch', 'touch'); bind('#sAdaptive', 'adaptive'); bind('#sFps', 'fps'); bind('#sBrDay', 'brDay');
     bind('#sOpacity', 'opacity', 1); bind('#sSize', 'size', 1); bind('#sTime', 'time', 1); bind('#sRounds', 'rounds', 1);
     $('#sReset').onclick = () => this.confirm('Reset all progress?', 'Your level, mastery, unlocked colours and achievements will be cleared. Settings are kept.', () => { const s = this.save.settings; this.save = DEFAULT_SAVE(); this.save.settings = s; this.persist(); this.refreshProfile(); });
     this.checkRotate();
@@ -919,9 +933,20 @@ class Game {
   }
 
   // ---------------------------------------------------------------- loop
+  // Frame rate cap. Phones with 90 or 120 Hz screens would otherwise draw twice as often as
+  // needed and heat up; menus never need more than 30 frames a second.
+  fpsCap() {
+    const f = this.save.settings.fps || 'auto';
+    const cap = f === 'max' ? 0 : f === '30' ? 30 : f === '60' ? 60 : isTouch ? 60 : 0;
+    const menu = !this.br && !this.match;
+    return menu ? Math.min(cap || 30, 30) : cap;
+  }
   loop(t) {
     requestAnimationFrame((tt) => this.loop(tt));
+    const cap = this.fpsCap();
+    if (cap && t - this.last < 1000 / cap - 2.5) return; // too soon: skip this screen refresh
     const dt = Math.min(0.05, (t - this.last) / 1000); this.last = t;
+    if (this.q?.mobile && this.renderer.shadowMap.enabled) this.renderer.shadowMap.needsUpdate = ((this.frameN = (this.frameN || 0) + 1) & 1) === 1;
     if (this.slowT > 0) { this.slowT -= dt; if (this.slowT <= 0) this.timeScale = 1; }
     if (this.br) { // Rann Bhoomi battle royale owns the frame
       this.br.frame(dt);
