@@ -4,7 +4,7 @@ A multiplayer game platform. Visitors play games in the browser on desktop or mo
 
 Games listed now:
 
-- **YODDHA – Rise of Legends**: 3D fighting game (from the Yodhha repository) with online 1v1 battles.
+- **YODDHA – Rise of Legends**: 3D fighting game (from the Yodhha repository) with online 1v1 battles and Rann Bhoomi, a battle royale for up to 24 warriors on a real-world map (offline against CPU warriors, or online rooms with friends).
 - **GLASS BREAKER – Neon Runner**: neon 3D endless runner (a web port of the ShadowPlay Android game): smash glass by tapping, swipe to dodge. Single player.
 - **ORBIX – Shatter Everything**: arcade glass brick-breaker with a 90-second live Versus race.
 
@@ -80,13 +80,23 @@ public/              the website (served as-is)
   js/games.js        the game catalogue: add an entry here to list a new game
   css/app.css        styles (desktop and mobile)
   vendor/firebase.js Firebase JS SDK bundle (rebuild with: npm install && npm run build:vendor)
-  games/yoddha/      YODDHA, plus src/gamoria.js, the platform bridge
+  games/yoddha/      YODDHA (copied from the Yodhha repository), plus src/gamoria.js, the platform bridge
+                     (scores for fights and Rann Bhoomi, challenge rooms) and the full-screen handover in src/main.js
   games/glassbreaker/ ORBIX
   games/glassrunner/ GLASS BREAKER, ported from the Android app: src/ mirrors the Kotlin packages,
                      src/gfx.js stands in for android.graphics, src/gamoria.js reports scores
 firestore.rules      Firestore security rules
 firebase.json        Hosting, rules and emulator settings
 ```
+
+## Updating YODDHA from its repository
+
+`public/games/yoddha/` is a copy of the Yodhha repository's `index.html`, `manifest.webmanifest`, `icons/` and `src/`. To update it, copy those over and keep the three Gamoria changes:
+
+- `src/gamoria.js` (only here): scores, challenge rooms and the player's name. A fight scores up to 19,000 points; a Rann Bhoomi battle scores 300 + 350 per defeat + 60 per warrior outlasted + 2,500 for a win (×1.2 in online rooms, at most 19,000), and a battle you leave early is not scored.
+- `index.html`: one extra line, `<script type="module" src="./src/gamoria.js"></script>`, after the `main.js` script.
+- `src/main.js`: the full-screen handover to the site (`inGamoria`, `siteFs`, and the `{ gamoria: 'fs' }` listener).
+- `vendor/peerjs/` is a local copy of PeerJS for online play.
 
 ## Adding a game
 
