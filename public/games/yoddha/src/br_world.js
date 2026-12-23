@@ -7,6 +7,8 @@ import { WALL_H, WALL_T, DOOR_H, DOOR_W } from './br_house.js';
 import { makeRng } from './net.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
+const TILE = 320; // metres: the map's static batches are split into tiles this size
+
 // Default look for themes that do not define one.
 const LOOK = { hemi: [0xcfe2ff, 0x6a5a40, 1.15], sun: [0xfff0d8, 2.6], sunDir: [0.5, 0.42, -0.6], fog: [190, 1.2], trees: 'broad', leaf: [0x3f6a2c, 0x58782f, 0x2f5a2a], plaster: 0xe8d9bc, roof: 0x9a4a2e, stone: 0xb9a48a, bank: [196, 176, 132], water: 0x2a6f8c, weather: null, grass: 0x7a8a3a, flowers: [], clouds: 0.5 };
 // Palm fronds: seven drooping blades in one geometry.
@@ -437,12 +439,17 @@ export class BRWorld {
       if (p.k === 'bush') push(BALL, M.bush, s, 0, 0.4 * p.s, 0, 1.6 * p.s, 1.1 * p.s, 1.5 * p.s, tint(0x4f6e2f, 0.1), 0, 0, 0, false);
       else push(ROCK, M.rock, s, 0, 0.2, 0, 1.2 * p.s, 0.9 * p.s, 1.1 * p.s, tint(0x8e8578, 0.12), p.rot);
     }
+    // One instanced batch per kind of part and per map tile, so the GPU only draws (and shadows)
+    // the tiles in view instead of every building on the 5 km map.
     for (const b of buckets.values()) {
-      const im = new THREE.InstancedMesh(b.geo, b.mt, b.list.length);
-      b.list.forEach((m, i) => { im.setMatrixAt(i, m); const r = b.roofOf?.[i]; if (r) (this.roofs[r[0]] ||= []).push([im, i, m, r[1]]); });
-      if (b.colors.some((c) => c)) b.colors.forEach((c, i) => im.setColorAt(i, c || new THREE.Color(1, 1, 1)));
-      im.castShadow = b.shadow && this.q.shadows > 0; im.receiveShadow = true; im.computeBoundingSphere();
-      this.group.add(im);
+      const byTile = new Map(), white = new THREE.Color(1, 1, 1), hasCol = b.colors.some((c) => c);
+      b.list.forEach((m, i) => { const k = this.tileKey(m.elements[12], m.elements[14]); let t = byTile.get(k); if (!t) byTile.set(k, (t = [])); t.push(i); });
+      for (const [k, idx] of byTile) {
+        const im = new THREE.InstancedMesh(b.geo, b.mt, idx.length);
+        idx.forEach((i, j) => { const m = b.list[i]; im.setMatrixAt(j, m); if (hasCol) im.setColorAt(j, b.colors[i] || white); const r = b.roofOf?.[i]; if (r) (this.roofs[r[0]] ||= []).push([im, j, m, r[1]]); });
+        im.castShadow = b.shadow && this.q.shadows > 0; im.receiveShadow = true; im.computeBoundingSphere();
+        this.addTiled(im, k);
+      }
     }
     // landmark lights: a few glowing points at vaults, caves, shrines (cheap emissive, no real lights)
   }
@@ -582,7 +589,31 @@ export class BRWorld {
         if (crown2) { crown2.setMatrixAt(i, m4.compose(p.set(t.x + 1.6 * s, y + th - 0.6 * s, t.z - 1.2 * s), q, sc.set(3.6 * s, 2.8 * s, 3.4 * s))); crown2.setColorAt(i, c.offsetHSL(0, 0, -0.05)); }
       }
     });
-    for (const im of parts) { im.castShadow = im.userData.shadow && this.q.shadows > 0; im.receiveShadow = true; im.computeBoundingSphere(); this.group.add(im); }
+    for (const im of parts) { im.castShadow = im.userData.shadow && this.q.shadows > 0; im.receiveShadow = true; for (const [t, k] of this.splitTiles(im)) this.addTiled(t, k); im.dispose(); }
+  }
+  // ---------------------------------------------------------------- map tiles (draw only what is near)
+  tileKey(x, z) { const T = TILE, H = this.map.W / 2; return Math.floor((x + H) / T) + ',' + Math.floor((z + H) / T); }
+  addTiled(im, key) {
+    const [i, j] = key.split(',').map(Number), H = this.map.W / 2;
+    (this.tiles ||= []).push({ m: im, x: (i + 0.5) * TILE - H, z: (j + 0.5) * TILE - H });
+    this.group.add(im);
+  }
+  // Split one map-wide instanced batch into one batch per tile (same geometry and material).
+  splitTiles(im) {
+    const n = im.count, byTile = new Map(), m4 = new THREE.Matrix4(), c = new THREE.Color(), out = [];
+    for (let i = 0; i < n; i++) { im.getMatrixAt(i, m4); if (m4.elements[0] === 0 && m4.elements[5] === 0) continue; const k = this.tileKey(m4.elements[12], m4.elements[14]); let t = byTile.get(k); if (!t) byTile.set(k, (t = [])); t.push(i); }
+    for (const [k, idx] of byTile) {
+      const t = new THREE.InstancedMesh(im.geometry, im.material, idx.length);
+      idx.forEach((i, j) => { im.getMatrixAt(i, m4); t.setMatrixAt(j, m4); if (im.instanceColor) { im.getColorAt(i, c); t.setColorAt(j, c); } });
+      t.castShadow = im.castShadow; t.receiveShadow = im.receiveShadow; t.computeBoundingSphere(); out.push([t, k]);
+    }
+    return out;
+  }
+  // Tiles beyond the fog are pure fog colour: skip drawing them at all.
+  cullTiles(camPos) {
+    if (!this.tiles || !camPos) return;
+    const far = (this.scene.fog?.far || 700) + TILE * 0.75, f2 = far * far;
+    for (const t of this.tiles) { const dx = t.x - camPos.x, dz = t.z - camPos.z; t.m.visible = dx * dx + dz * dz < f2; }
   }
 
   // Grass and flower clumps in a patch that follows the camera (rebuilt as it moves).
@@ -715,6 +746,7 @@ export class BRWorld {
     this.barrier.material.uniforms.uT.value = this.t;
     this.sky.material.uniforms.uT.value = this.t;
     this.stepCycle(); this.stepStorm(dt, camPos);
+    if ((this.cullT = (this.cullT || 0) - dt) <= 0) { this.cullT = 0.2; this.cullTiles(camPos); }
     if (this.grassT) this.grassT.value = this.t;
     if (this.grass && camPos) { const cx = Math.round(camPos.x / 6) * 6, cz = Math.round(camPos.z / 6) * 6; if (!this.grassAt || this.grassAt[0] !== cx || this.grassAt[1] !== cz) { this.grassAt = [cx, cz]; this.placeGrass(cx, cz); } const hide = camPos.y - this.map.terrain(camPos.x, camPos.z) > 70; this.grass.visible = this.flowers.visible = !hide; }
     if (this.weather && camPos) this.stepWeather(Math.min(dt, 0.05), camPos);
