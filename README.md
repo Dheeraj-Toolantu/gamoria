@@ -61,6 +61,12 @@ firebase deploy --only hosting,firestore:rules
 
 The project is set in `.firebaserc` (`gamoria-in`). The site is then at https://gamoria-in.web.app.
 
+### Automatic deploys (GitHub Actions)
+
+`.github/workflows/firebase-deploy.yml` deploys Hosting on every push to the main branch, posts a preview link (expires after 7 days) on every pull request from this repository, and can be run by hand from *Actions → Firebase deploy → Run workflow*. Tick *Also deploy Firestore rules* there when `firestore.rules` changed; pushes deploy Hosting only.
+
+It needs one repository secret, set once in *Settings → Secrets and variables → Actions*: `FIREBASE_SERVICE_ACCOUNT`, the whole JSON key of a service account that may deploy to `gamoria-in`.
+
 ## Run locally
 
 Uses the Firebase emulators (needs Java 11+). Nothing touches the real project.
