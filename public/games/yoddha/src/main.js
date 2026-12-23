@@ -14,6 +14,7 @@ import { AI, dummyInput } from './ai.js';
 import { Match, Fighter, VICTORY_NAMES } from './combat.js';
 import { RIM } from './model.js';
 import { Net, unpackInput, EMOJI } from './net.js';
+import { BattleRoyale } from './br_ui.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -74,7 +75,7 @@ function exitFullscreen() { if (inGamoria) { window.parent.postMessage({ gamoria
 
 // ------------------------------------------------------------------ save data
 const SAVE_KEY = 'yoddha.save.v1';
-const DEFAULT_SAVE = () => ({ xp: 0, mastery: {}, ach: {}, story: { done: false, best: 0 }, stats: { wins: 0, matches: 0, parries: 0 }, settings: { music: 0.6, sfx: 0.85, quality: 'auto', shake: true, touch: 'auto', opacity: 0.85, size: 1, time: 60, rounds: 2 } });
+const DEFAULT_SAVE = () => ({ xp: 0, mastery: {}, ach: {}, story: { done: false, best: 0 }, stats: { wins: 0, matches: 0, parries: 0 }, settings: { music: 0.6, sfx: 0.85, quality: 'auto', shake: true, touch: 'auto', opacity: 0.85, size: 1, time: 60, rounds: 2, adaptive: true, brDay: true } });
 function loadSave() {
   try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); if (s) { const d = DEFAULT_SAVE(); return { ...d, ...s, settings: { ...d.settings, ...s.settings }, stats: { ...d.stats, ...s.stats }, story: { ...d.story, ...s.story } }; } } catch (e) {}
   return DEFAULT_SAVE();
@@ -172,7 +173,24 @@ class Game {
       low: { pr: 1, shadows: 0, bloom: false, grade: false, detail: 0 },
       medium: { pr: Math.min(devicePixelRatio, 1.5), shadows: 1024, bloom: true, grade: true, detail: 1 },
       high: { pr: Math.min(devicePixelRatio, 2), shadows: 2048, bloom: true, grade: true, detail: 2 },
-    }[q];
+      ultra: { pr: Math.min(devicePixelRatio, 2.5), shadows: 4096, bloom: true, grade: true, detail: 2, ultra: true },
+    }[q] || { pr: 1, shadows: 0, bloom: false, grade: false, detail: 0 };
+  }
+  // Adaptive resolution: if frames run slow for a few seconds the render scale steps down (never
+  // below 60% of the preset), and climbs back when there is headroom. Settings stay as chosen.
+  adaptRes(dt) {
+    if (this.save.settings.adaptive === false || !this.q) return;
+    const A = (this.adapt ||= { acc: 0, n: 0, k: 1 }); A.acc += dt; A.n++;
+    if (A.acc < 2.5) return;
+    const ms = (A.acc / A.n) * 1000; A.acc = 0; A.n = 0;
+    let k = A.k;
+    // only when it is really struggling (under ~24 fps), and never softer than 80%: a blurry
+    // picture is worse than a few dropped frames
+    if (ms > 42 && k > 0.8) k = Math.max(0.8, k - 0.1);
+    else if (ms < 22 && k < 1) k = Math.min(1, k + 0.1);
+    if (k === A.k) return;
+    A.k = k; const pr = Math.max(1, this.q.pr * k);
+    this.renderer.setPixelRatio(pr); this.composer.setPixelRatio(pr); this.composer.setSize(innerWidth, innerHeight);
   }
   initRenderer() {
     const canvas = $('#gl');
@@ -204,9 +222,9 @@ class Game {
   }
   // Per-arena colour grade (see GRADE): contrast curve, split toning, vignette, grain.
   applyGrade() {
-    const g = this.arena?.grade || {};
+    const stage = this.arena || this.brStage, g = stage?.grade || {};
     this.renderer.toneMappingExposure = g.exposure ?? 1.15;
-    const rim = this.arena?.rim || {}; RIM.rimColor.value.set(rim.color ?? 0xbfd4ff); RIM.rimStrength.value = rim.strength ?? 0.2;
+    const rim = stage?.rim || {}; RIM.rimColor.value.set(rim.color ?? 0xbfd4ff); RIM.rimStrength.value = rim.strength ?? 0.2;
     if (!this.grade) return;
     const u = this.grade.uniforms;
     u.contrast.value = g.contrast ?? 1.1; u.sat.value = g.sat ?? 1.06;
@@ -313,7 +331,7 @@ class Game {
     // Settings fields
     const S = this.save.settings;
     const bind = (id, key, num) => { const el = $(id); const v = S[key]; if (el.type === 'checkbox') el.checked = !!v; else el.value = v; el.oninput = el.onchange = () => { S[key] = el.type === 'checkbox' ? el.checked : num ? +el.value : el.value; this.persist(); this.applySettings(key === 'quality'); }; };
-    bind('#sMusic', 'music', 1); bind('#sSfx', 'sfx', 1); bind('#sQuality', 'quality'); bind('#sShake', 'shake'); bind('#sTouch', 'touch');
+    bind('#sMusic', 'music', 1); bind('#sSfx', 'sfx', 1); bind('#sQuality', 'quality'); bind('#sShake', 'shake'); bind('#sTouch', 'touch'); bind('#sAdaptive', 'adaptive'); bind('#sBrDay', 'brDay');
     bind('#sOpacity', 'opacity', 1); bind('#sSize', 'size', 1); bind('#sTime', 'time', 1); bind('#sRounds', 'rounds', 1);
     $('#sReset').onclick = () => this.confirm('Reset all progress?', 'Your level, mastery, unlocked colours and achievements will be cleared. Settings are kept.', () => { const s = this.save.settings; this.save = DEFAULT_SAVE(); this.save.settings = s; this.persist(); this.refreshProfile(); });
     this.checkRotate();
@@ -339,7 +357,8 @@ class Game {
     const t = this.save.settings.touch;
     const want = this.screen === 'hud' && (t === 'on' || (t === 'auto' && isTouch));
     $('#touch').classList.toggle('show', want);
-    if (!want) this.input.releaseTouch?.();
+    if (!want && !this.br) this.input.releaseTouch?.();
+    this.brc?.touchVis();
   }
   openSettings() { this.overlay('settings'); }
 
@@ -409,6 +428,7 @@ class Game {
     $('#pLvl').textContent = li.level; $('#pXp').style.width = (li.cur / li.need * 100) + '%';
   }
   menuGo(go) {
+    if (go === 'br') { this.brc ||= new BattleRoyale(this); return this.brc.open(); }
     if (go === 'online') return this.net.open();
     if (go === 'settings') return this.openSettings();
     if (go === 'legends') return this.showLegends();
@@ -591,6 +611,7 @@ class Game {
   androidBack() {
     if ($('#results.show') || $('#confirm.show')) return true;
     for (const id of ['moves', 'settings', 'legends']) if ($('#' + id).classList.contains('show')) { this.overlay(id, false); if (id === 'settings') this.applySettings(true); return true; }
+    if (this.brc?.back()) return true;
     if (this.match) { this.togglePause(!$('#pause').classList.contains('show')); return true; }
     if (this.screen === 'online') { this.net.leave(true); this.toMenu(); return true; }
     if (this.screen && this.screen !== 'menu' && this.screen !== 'title') { this.toMenu(); return true; }
@@ -902,6 +923,13 @@ class Game {
     requestAnimationFrame((tt) => this.loop(tt));
     const dt = Math.min(0.05, (t - this.last) / 1000); this.last = t;
     if (this.slowT > 0) { this.slowT -= dt; if (this.slowT <= 0) this.timeScale = 1; }
+    if (this.br) { // Rann Bhoomi battle royale owns the frame
+      this.br.frame(dt);
+      if (this.grade) this.grade.uniforms.uT.value = t / 1000;
+      this.composer.render();
+      this.adaptRes(dt);
+      return;
+    }
     const ts = this.paused ? 0 : this.timeScale;
     const sdt = dt * ts;
     if (this.match && this.match.cfg.online) {

@@ -72,7 +72,7 @@ let peerLib = null;
 function loadScript(src) {
   return new Promise((ok, fail) => { const e = document.createElement('script'); e.src = src; e.onload = ok; e.onerror = fail; document.head.appendChild(e); });
 }
-function loadPeer() {
+export function loadPeer() {
   if (window.Peer) return Promise.resolve(window.Peer);
   return (peerLib ||= loadScript('./vendor/peerjs/peerjs.min.js')
     .catch(() => loadScript('https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js'))
@@ -80,7 +80,7 @@ function loadPeer() {
     .catch((e) => { peerLib = null; throw e; }));
 }
 export function normCode(c) { return String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1').slice(0, 5); }
-function newCode() { let c = ''; for (let i = 0; i < 5; i++) c += CODE_CHARS[(Math.random() * CODE_CHARS.length) | 0]; return c; }
+export function newCode() { let c = ''; for (let i = 0; i < 5; i++) c += CODE_CHARS[(Math.random() * CODE_CHARS.length) | 0]; return c; }
 
 class InternetTransport {
   constructor() { this.kind = 'internet'; this.peer = null; this.conn = null; this.gen = 0; }

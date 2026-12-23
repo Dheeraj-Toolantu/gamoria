@@ -6,9 +6,9 @@ export const GAMES = [
     name: 'YODDHA',
     subtitle: 'Rise of Legends',
     genre: '3D Fighting',
-    tagline: 'Six legendary warriors. One arena. Become the Yoddha.',
+    tagline: 'Six legendary warriors. One arena, or a whole real-world battlefield. Become the Yoddha.',
     description:
-      'A cinematic 3D fighting game with six Indian-inspired warriors: an archer, a mace-wielder, a twin-blade duelist, a solar spear guardian, a wind warrior and a shadow trickster. Chain light and heavy combos, parry, dodge and unleash ultimates across atmospheric arenas. Play the story, practise, fight the computer or battle a friend online.',
+      'A cinematic 3D fighting game with six Indian-inspired warriors: an archer, a mace-wielder, a twin-blade duelist, a solar spear guardian, a wind warrior and a shadow trickster. Chain light and heavy combos, parry, dodge and unleash ultimates across atmospheric arenas. Play the story, practise, fight the computer or battle a friend online. Or drop into Rann Bhoomi, a battle royale for up to 24 warriors on a battlefield built from a real place on the world map: loot weapons, walk into houses, throw your bhala or gada, ride bicycles, mopeds and cars along the roads, and be the last one standing as the Maya barrier closes in.',
     url: '/games/yoddha/index.html',
     // Downloaded early when a challenge comes in, so the match opens fast.
     preload: [
@@ -32,7 +32,7 @@ export const GAMES = [
     cover: '/img/yoddha-cover.svg',
     accent: '#ff8a1f',
     accent2: '#9b1c22',
-    tags: ['Fighting', '3D', 'Story', 'Online 1v1'],
+    tags: ['Fighting', '3D', 'Battle royale', 'Story', 'Online 1v1'],
     controls: 'Keyboard, touch or gamepad',
     multiplayer: true,
     orientation: 'landscape',

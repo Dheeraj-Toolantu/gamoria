@@ -76,7 +76,8 @@ export class Input {
     };
     const stickEnd = () => { stickId = null; this.touch.x = this.touch.y = 0; knobEl.style.transform = ''; stickEl.classList.remove('on'); };
     const release = (id) => { const f = fingers.get(id); if (!f) return; fingers.delete(id); if (f.kind === 'stick') stickEnd(); };
-    this.releaseTouch = () => { for (const id of [...fingers.keys()]) release(id); refresh(); };
+    const prevRelease = this.releaseTouch; // several touch layouts can be bound (fight, battle royale)
+    this.releaseTouch = () => { prevRelease?.(); for (const id of [...fingers.keys()]) release(id); refresh(); };
     const buzz = () => { if (navigator.vibrate) try { navigator.vibrate(8); } catch (_) {} };
 
     if ('ontouchstart' in window) {
