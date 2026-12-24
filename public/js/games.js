@@ -5,7 +5,7 @@ export const GAMES = [
     id: 'kiteverse',
     name: 'KiteVerse',
     subtitle: 'Fly · Fight · Catch',
-    genre: 'AR Kite Battles',
+    genre: 'Kite Fighting',
     tagline: 'Cross strings, cut kites, and travel the real map to catch wild ones.',
     description:
       'Kite fighting, from the rooftop festivals of India. Steer your patang with real kite physics: pull to climb and saw, release to give line, spin the reel, and cut your rival when the strings cross. Fight AI rivals through a campaign and tournament, or a friend in a live room. On the Sky Map wild kites appear around you: walk there (or let your flyer travel there for you), then hook one in AR with your camera. There is also a realistic kite simulator with lessons, ring courses and a festival. Works in AR with your camera, or in a no-camera 2D sky.',
