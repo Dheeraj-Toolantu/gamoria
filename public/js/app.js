@@ -354,7 +354,8 @@ function renderChrome() {
   renderBadges();
   // The home page shows no online count (header pill or side panel).
   // Home and Players show no online count (header pill or side panel).
-  document.body.classList.toggle('at-home', path === '/' || path === '/players' || path === '/leaderboard' || path === '/games' || path.startsWith('/play/'));
+  // No page shows an online count (header pill or side panel).
+  document.body.classList.toggle('at-home', true);
   renderSide();
 }
 function renderBadges() {
@@ -390,7 +391,7 @@ function openNotes() {
 function renderSide() {
   const side = $('#side'); if (!side) return;
   const others = S.online.filter((u) => u.id !== S.me?.id).slice(0, 40);
-  if (['/', '/players', '/leaderboard', '/games'].includes(location.pathname) || location.pathname.startsWith('/play/')) return renderHomeRivals(side, others);
+  return renderHomeRivals(side, others);
   if (side.dataset.mode === 'home') { side.innerHTML = ''; }
   side.dataset.mode = 'full';
   const list = others.length ? others.map((u) => `<div class="urow"><a href="${ulink(u)}">${av(u, 'sm')}</a><a class="nm" href="${ulink(u)}"><b>${esc(u.displayName)}</b><span>${statusLine(u)}</span></a><button class="icon-btn" style="width:32px;height:32px" data-act="invite" data-user="${esc(u.username)}" title="Challenge ${esc(u.displayName)}" aria-label="Challenge ${esc(u.displayName)}">${ic('sword')}</button></div>`).join('')
