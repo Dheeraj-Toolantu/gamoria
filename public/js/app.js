@@ -89,9 +89,9 @@ const gameName = (id) => S.gmap[id]?.name || id;
 // ---- AI rivals (computer players; always badged as AI, see rivals.js)
 const aiBadge = '<span class="ai-badge" title="Computer player">AI</span>';
 const rivalSub = (r) => `${esc(r.tier.name)} · ${esc(r.city)}`;
-function rivalRow(r, { mode = r.mode, score = null, rank = null } = {}) {
+function rivalRow(r, { mode = r.mode, score = null, rank = null, badge = true } = {}) {
   const m = RIVAL_MODES[mode];
-  return `<div class="urow ai">${rank ? `<span class="rk r${rank}">${rank}</span>` : ''}${av(r, 'sm', false)}<div class="nm"><b>${esc(r.displayName)} ${aiBadge}</b><span>${score != null ? rivalSub(r) : `${m.icon} Ready for ${esc(m.label)} · ${esc(r.tier.name)}`}</span></div>${score != null ? `<span class="sc">${compact(score)}<small>pts</small></span>` : `<a class="btn sm primary" href="${rivalLink(r, mode)}" aria-label="Play ${esc(r.displayName)} (AI) at ${esc(m.label)}">${ic('play')} Play</a>`}</div>`;
+  return `<div class="urow ai">${rank ? `<span class="rk r${rank}">${rank}</span>` : ''}${av(r, 'sm', false)}<div class="nm"><b>${esc(r.displayName)}${badge ? ` ${aiBadge}` : ''}</b><span>${score != null ? rivalSub(r) : `${m.icon} Ready for ${esc(m.label)} · ${esc(r.tier.name)}`}</span></div>${score != null ? `<span class="sc">${compact(score)}<small>pts</small></span>` : `<a class="btn sm primary" href="${rivalLink(r, mode)}" aria-label="Play ${esc(r.displayName)} (AI) at ${esc(m.label)}">${ic('play')} Play</a>`}</div>`;
 }
 function rivalCard(r) {
   const modes = Object.entries(RIVAL_MODES).filter(([, m]) => S.gmap[m.game]);
@@ -354,7 +354,7 @@ function renderChrome() {
   renderBadges();
   // The home page shows no online count (header pill or side panel).
   // Home and Players show no online count (header pill or side panel).
-  document.body.classList.toggle('at-home', path === '/' || path === '/players');
+  document.body.classList.toggle('at-home', path === '/' || path === '/players' || path.startsWith('/play/'));
   renderSide();
 }
 function renderBadges() {
@@ -390,7 +390,7 @@ function openNotes() {
 function renderSide() {
   const side = $('#side'); if (!side) return;
   const others = S.online.filter((u) => u.id !== S.me?.id).slice(0, 40);
-  if (location.pathname === '/' || location.pathname === '/players') return renderHomeRivals(side, others);
+  if (location.pathname === '/' || location.pathname === '/players' || location.pathname.startsWith('/play/')) return renderHomeRivals(side, others);
   if (side.dataset.mode === 'home') { side.innerHTML = ''; }
   side.dataset.mode = 'full';
   const list = others.length ? others.map((u) => `<div class="urow"><a href="${ulink(u)}">${av(u, 'sm')}</a><a class="nm" href="${ulink(u)}"><b>${esc(u.displayName)}</b><span>${statusLine(u)}</span></a><button class="icon-btn" style="width:32px;height:32px" data-act="invite" data-user="${esc(u.username)}" title="Challenge ${esc(u.displayName)}" aria-label="Challenge ${esc(u.displayName)}">${ic('sword')}</button></div>`).join('')
@@ -797,17 +797,17 @@ async function pagePlay(main, stale, id) {
   main.style.setProperty('--ac', g.accent);
   main.innerHTML = `<div class="play-top" style="--ac:${g.accent}"><a class="icon-btn" href="/games" aria-label="Back to games">${ic('back')}</a><h1>${esc(g.name)}<small>${esc(g.subtitle)}</small></h1><span class="grow"></span>
       ${g.multiplayer && !match && !waiting ? `<button class="btn" data-act="invite" data-game="${g.id}" id="chalBtn">${ic('sword')} Challenge a player</button>` : ''}
-      ${aiPick && !waiting ? `<button class="btn" id="aiBtn">🤖<span class="hide-m">Play an AI rival</span></button>` : ''}
+      ${aiPick && !waiting ? `<button class="btn" id="aiBtn">${ic('play')}<span class="hide-m">Play a rival</span></button>` : ''}
       <button class="btn" id="reloadBtn" title="Restart game">${ic('reload')}<span class="hide-m">Restart</span></button>
       <button class="btn primary" id="fsBtn">${ic('full')}<span class="hide-m">Full screen</span></button></div>
-    <div id="vsSlot">${match ? vsbar(match) : rival ? `<div class="vsbar ai"><div class="p">${av(S.me, 'sm', false)}<div><b>You</b><span>ready</span></div></div><span class="vs">VS</span><div class="p">${av(rival, 'sm', false)}<div><b>${esc(rival.displayName)} ${aiBadge}</b><span>${RIVAL_MODES[rivalMode].icon} ${esc(RIVAL_MODES[rivalMode].label)} · ${esc(rival.tier.name)}</span></div></div><span class="grow"></span><a class="btn sm" href="/play/${id}">${ic('x')} No rival</a></div>` : ''}</div>
+    <div id="vsSlot">${match ? vsbar(match) : rival ? `<div class="vsbar ai"><div class="p">${av(S.me, 'sm', false)}<div><b>You</b><span>ready</span></div></div><span class="vs">VS</span><div class="p">${av(rival, 'sm', false)}<div><b>${esc(rival.displayName)}</b><span>${RIVAL_MODES[rivalMode].icon} ${esc(RIVAL_MODES[rivalMode].label)} · ${esc(rival.tier.name)}</span></div></div><span class="grow"></span><a class="btn sm" href="/play/${id}">${ic('x')} No rival</a></div>` : ''}</div>
     <div class="stage" id="stage" style="--ac:${g.accent}">
       ${match || waiting ? '' : `<div class="cover-launch" id="launch"><img src="${g.cover}" alt=""><div class="inner"><span class="play-ov"><span>${ic('play')}</span></span><b class="display" style="font-size:22px">${rival ? `Tap to play ${esc(rival.displayName)} (AI)` : 'Tap to play'}</b><span style="color:var(--dim)">${esc(g.controls)}</span></div></div>`}
     </div>
     <div class="play-grid">
       <div class="panel about"><div class="panel-h"><h3>${ic('games')} About</h3></div><div class="panel-b"><p>${esc(g.description)}</p><dl class="kv"><dt>Genre</dt><dd>${esc(g.genre)}</dd><dt>Controls</dt><dd>${esc(g.controls)}</dd><dt>Multiplayer</dt><dd>${!g.multiplayer ? esc(g.mpNote || 'Single player') : g.id === 'yoddha' ? 'Online 1v1 fights' : 'Live versus score race'}</dd></dl></div></div>
       <div class="panel"><div class="panel-h"><h3>${ic('target')} Your record</h3></div><div class="panel-b" id="myRec"></div></div>
-      ${RIVAL_GAMES.includes(id) ? `<div class="panel"><div class="panel-h"><h3>🤖 AI rivals today</h3><a class="link" href="/players?tab=ai">All</a></div><div class="panel-b rows">${rivalBoard(id, Date.now(), 6).map((x) => rivalRow(x.user, { score: x.score, rank: x.rank })).join('')}<p class="ai-note">Computer players: beat their scores. Not on the real leaderboard.</p></div></div>` : ''}
+      ${RIVAL_GAMES.includes(id) ? `<div class="panel"><div class="panel-h"><h3>Rivals today</h3><a class="link" href="/players?tab=ai">All</a></div><div class="panel-b rows">${rivalBoard(id, Date.now(), 6).map((x) => rivalRow(x.user, { score: x.score, rank: x.rank, badge: false })).join('')}<p class="ai-note">Computer players: beat their scores. Not on the real leaderboard.</p></div></div>` : ''}
       <div class="panel"><div class="panel-h"><h3>${ic('trophy')} Top scores</h3><div class="chips" id="gpPeriod">${[['day', 'Today'], ['month', 'Month'], ['all', 'All']].map(([k, l]) => `<button class="chip ${k === 'all' ? 'on' : ''}" style="padding:4px 10px;font-size:12px" data-p="${k}">${l}</button>`).join('')}</div></div><div class="panel-b rows" id="gpLb"></div></div>
     </div>`;
 
@@ -869,7 +869,7 @@ async function pagePlay(main, stale, id) {
   $('#reloadBtn').onclick = () => { if (frame) launch(); };
   if ($('#aiBtn')) $('#aiBtn').onclick = () => {
     const ready = rivalsReady(Date.now(), id);
-    const m = modal(`<h2>🤖 Play an AI rival</h2><p class="sub">${RIVAL_NOTE}</p><div class="pick-list">${ready.length ? ready.map((r) => rivalRow(r)).join('') : '<div class="empty-state">No rivals are up for this game right now. A new line-up comes every 15 minutes.</div>'}</div>`, 'wide');
+    const m = modal(`<h2>Play a rival</h2><p class="sub">${RIVAL_NOTE}</p><div class="pick-list">${ready.length ? ready.map((r) => rivalRow(r, { badge: false })).join('') : '<div class="empty-state">No rivals are up for this game right now. A new line-up comes every 15 minutes.</div>'}</div>`, 'wide');
     m.addEventListener('click', (e) => { if (e.target.closest('.urow.ai a')) closeModal(); });
   };
 

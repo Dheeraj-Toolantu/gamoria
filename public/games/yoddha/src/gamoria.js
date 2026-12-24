@@ -60,6 +60,8 @@ function rivalBadge(text) {
 }
 function openRival(game) {
   if (!RIVAL || (AI_MODE !== 'quick' && AI_MODE !== 'br')) return;
+  // Name the computer opponent after the rival on the fight HUD (instead of "CPU").
+  window.__gamoriaRival = RIVAL.toUpperCase();
   const wait = setInterval(() => {
     if (game.screen !== 'title') return;
     clearInterval(wait);

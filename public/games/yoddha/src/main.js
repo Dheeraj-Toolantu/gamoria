@@ -561,7 +561,7 @@ class Game {
     this.match.radius = this.arena.radius;
     this.show('hud');
     $('#n0').textContent = cfg.p1.def.name; $('#n1').textContent = cfg.p2.opts?.boss ? cfg.p2.def.name + ' Unbound' : cfg.p2.def.name;
-    $('#t0').textContent = cfg.mode === 'versus' ? 'P1' : 'YOU'; $('#t1').textContent = cfg.mode === 'versus' ? 'P2' : cfg.p2.ctrl.type === 'ai' ? 'CPU' : 'P2';
+    $('#t0').textContent = cfg.mode === 'versus' ? 'P1' : 'YOU'; $('#t1').textContent = cfg.mode === 'versus' ? 'P2' : cfg.p2.ctrl.type === 'ai' ? (window.__gamoriaRival || 'CPU') : 'P2';
     if (cfg.online) {
       const L = this.net.localIdx;
       $('#n0').textContent = cfg[L ? 'p2' : 'p1'].def.name; $('#n1').textContent = cfg[L ? 'p1' : 'p2'].def.name;
