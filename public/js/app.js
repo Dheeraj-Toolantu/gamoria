@@ -480,29 +480,21 @@ function feedItem(a) {
 
 async function pageHome(main, stale) {
   main.innerHTML = `<div class="skel" style="height:380px;border-radius:24px"></div>`;
-  const [games, stats, hl, lb, act] = await Promise.all([loadGames(), api('/stats'), api('/highlights'), api('/leaderboard?period=all&limit=6'), api('/activity')]);
+  // The home page shows no player counts, top-player list or live activity feed.
+  const [games, stats, hl] = await Promise.all([loadGames(), api('/stats'), api('/highlights')]);
   if (stale()) return;
   S.stats = stats;
-  const tile = (k, label, icon, c) => `<div class="stat" style="--c:${c}"><div class="ic">${ic(icon)}</div><b data-stat="${k}">0</b><span>${label}</span></div>`;
   main.innerHTML = `
     <section class="hero" id="hero">
       ${games.map((g, i) => `<div class="hero-slide ${i ? '' : 'on'}"><img src="${g.cover}" alt=""></div>`).join('')}
       <div class="hero-body" id="heroBody"></div>
       <div class="hero-dots">${games.map((g, i) => `<button class="${i ? '' : 'on'}" data-slide="${i}" aria-label="Show ${esc(g.name)}"></button>`).join('')}</div>
     </section>
-    <section class="stats">
-      ${tile('online', 'Online now', 'bolt', '#2fe37b')}${tile('players', 'Registered players', 'users', '#4fd8ff')}${tile('plays', 'Games played', 'games', '#7a3cff')}${tile('totalScore', 'Total points scored', 'star', '#ffd23f')}${tile('playsToday', 'Games today', 'fire', '#ff3d7f')}
-    </section>
     ${!S.me ? `<div class="banner-cta" style="margin-top:20px"><span style="font-size:30px">🎮</span><div><b>Join Gamoria – it's free</b><span>Save your scores, get on the leaderboards, follow friends and challenge them live.</span></div><button class="btn primary" data-act="register">Create account</button><button class="btn" data-act="login">Sign in</button></div>` : ''}
     <section class="sec"><div class="sec-h"><div><h2>Hall of fame</h2><p>Most points scored across all games.</p></div></div>
       <div class="spots">${spotCard(hl.playerOfDay, 'day')}${spotCard(hl.playerOfMonth, 'month')}</div></section>
     <section class="sec"><div class="sec-h"><div><h2>Games</h2><p>Play instantly in your browser, on desktop or mobile.</p></div><a class="link" href="/games">See all</a></div>
-      <div class="games">${games.map(gameCard).join('')}</div></section>
-    <section class="sec two">
-      <div class="panel"><div class="panel-h"><h3>${ic('trophy')} Top players</h3><a class="link" href="/leaderboard">Full leaderboard</a></div><div class="panel-b rows">${lbRows(lb.rows)}</div></div>
-      <div class="panel"><div class="panel-h"><h3><i class="dot pulse"></i> Live activity</h3></div><div class="panel-b rows" id="feed">${act.items.length ? act.items.slice(0, 8).map(feedItem).join('') : '<div class="empty-state"><div class="big">📡</div>Scores appear here the moment they land.</div>'}</div></div>
-    </section>`;
-  updateStatTiles();
+      <div class="games">${games.map(gameCard).join('')}</div></section>`;
   // hero carousel
   let idx = 0;
   const show = (i) => {
