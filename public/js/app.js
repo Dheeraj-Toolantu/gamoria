@@ -354,7 +354,7 @@ function renderChrome() {
   renderBadges();
   // The home page shows no online count (header pill or side panel).
   // Home and Players show no online count (header pill or side panel).
-  document.body.classList.toggle('at-home', path === '/' || path === '/players' || path.startsWith('/play/'));
+  document.body.classList.toggle('at-home', path === '/' || path === '/players' || path === '/leaderboard' || path.startsWith('/play/'));
   renderSide();
 }
 function renderBadges() {
@@ -390,7 +390,7 @@ function openNotes() {
 function renderSide() {
   const side = $('#side'); if (!side) return;
   const others = S.online.filter((u) => u.id !== S.me?.id).slice(0, 40);
-  if (location.pathname === '/' || location.pathname === '/players' || location.pathname.startsWith('/play/')) return renderHomeRivals(side, others);
+  if (['/', '/players', '/leaderboard'].includes(location.pathname) || location.pathname.startsWith('/play/')) return renderHomeRivals(side, others);
   if (side.dataset.mode === 'home') { side.innerHTML = ''; }
   side.dataset.mode = 'full';
   const list = others.length ? others.map((u) => `<div class="urow"><a href="${ulink(u)}">${av(u, 'sm')}</a><a class="nm" href="${ulink(u)}"><b>${esc(u.displayName)}</b><span>${statusLine(u)}</span></a><button class="icon-btn" style="width:32px;height:32px" data-act="invite" data-user="${esc(u.username)}" title="Challenge ${esc(u.displayName)}" aria-label="Challenge ${esc(u.displayName)}">${ic('sword')}</button></div>`).join('')
@@ -493,11 +493,10 @@ document.addEventListener('click', (e) => {
 function gameCard(g, live = true) {
   return `<article class="gcard" style="--ac:${g.accent}">
     <a class="cover" href="/play/${g.id}" aria-label="Play ${esc(g.name)}"><img src="${g.cover}" alt="" loading="lazy">
-      ${live ? `<span class="live"><i class="dot ${g.playingNow ? 'pulse' : 'offline'}"></i>${g.playingNow} playing</span>` : ''}${g.multiplayer ? '<span class="mp">MULTIPLAYER</span>' : ''}
+      ${g.multiplayer ? '<span class="mp">MULTIPLAYER</span>' : ''}
       <span class="play-ov"><span>${ic('play')}</span></span></a>
     <div class="body"><h3>${esc(g.name)}<small>${esc(g.genre)}</small></h3><p>${esc(g.tagline)}</p>
       <div class="chips">${g.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>
-      <div class="meta"><div><b>${compact(g.plays)}</b>plays</div><div><b>${compact(g.players)}</b>players</div><div><b>${compact(g.best)}</b>top score</div></div>
       <div class="acts"><a class="btn play" href="/play/${g.id}">${ic('play')} Play now</a>${g.multiplayer ? `<button class="btn" data-act="invite" data-game="${g.id}">${ic('sword')} Challenge</button>` : ''}</div>
     </div></article>`;
 }
@@ -528,10 +527,19 @@ function feedItem(a) {
   return `<a class="feed-item" href="${ulink(a.user)}" style="--ac:${g?.accent}">${av(a.user, 'sm', false)}<span class="nm"><b>${esc(a.user.displayName)}</b> scored <b>${fmt(a.score)}</b> in <span class="g">${esc(g?.name || a.game)}</span>${a.won === 1 ? ' 🏆' : ''}</span><time>${ago(a.at)}</time></a>`;
 }
 
+// The Leaderboard's ranking: players and the top 10 computer rivals together
+// (so real players are never pushed off it). The home page shows its top 3.
+function mergedBoard(real, game, period) {
+  const bots = RIVAL_GAMES.includes(game) || game === 'all' ? rivalScores(game, period).sort((a, b) => b.score - a.score).slice(0, 10) : [];
+  return [...real, ...bots].sort((a, b) => b.score - a.score).slice(0, 50).map((x, i) => ({ ...x, rank: i + 1 }));
+}
 async function pageHome(main, stale) {
   main.innerHTML = `<div class="skel" style="height:380px;border-radius:24px"></div>`;
   // The home page shows no player counts, top-player list or live activity feed.
-  const [games, stats, hl] = await Promise.all([loadGames(), api('/stats'), api('/highlights')]);
+  const [games, stats, hl, lb] = await Promise.all([loadGames(), api('/stats'), api('/highlights'), api('/leaderboard?game=all&period=all&limit=50')]);
+  const top3 = mergedBoard(lb.rows, 'all', 'all').slice(0, 3);
+  const podLink = (u) => u.ai ? rivalLink(u) : ulink(u);
+  const hpod = (x, p) => x ? `<a class="pod p${p}" href="${podLink(x.user)}"><span class="place">${p}</span>${av(x.user, p === 1 ? 'xl' : 'lg', !x.user.ai)}<b>${esc(x.user.displayName)}${x.user.ai ? ` ${botMark}` : ''}</b><span class="score">${compact(x.score)}</span><span class="tag">${fmt(x.plays)} games</span></a>` : `<div class="pod p${p}"><span class="place">${p}</span><span class="av lg">?</span><b style="color:var(--mute)">Open spot</b></div>`;
   if (stale()) return;
   S.stats = stats;
   main.innerHTML = `
@@ -542,6 +550,7 @@ async function pageHome(main, stale) {
     </section>
     ${!S.me ? `<div class="banner-cta" style="margin-top:20px"><span style="font-size:30px">🎮</span><div><b>Join Gamoria – it's free</b><span>Save your scores, get on the leaderboards, follow friends and challenge them live.</span></div><button class="btn primary" data-act="register">Create account</button><button class="btn" data-act="login">Sign in</button></div>` : ''}
     <section class="sec"><div class="sec-h"><div><h2>Hall of fame</h2><p>Most points scored across all games.</p></div></div>
+      ${top3.length ? `<div class="podium">${hpod(top3[1], 2)}${hpod(top3[0], 1)}${hpod(top3[2], 3)}</div><p class="ai-note" style="text-align:center;margin-bottom:16px">Top 3 on the <a class="link" href="/leaderboard">leaderboard</a>${top3.some((x) => x.user.ai) ? ` · ${botMark} computer rival` : ''}</p>` : ''}
       <div class="spots">${spotCard(hl.playerOfDay, 'day')}${spotCard(hl.playerOfMonth, 'month')}</div></section>
     <section class="sec"><div class="sec-h"><div><h2>Games</h2><p>Play instantly in your browser, on desktop or mobile.</p></div><a class="link" href="/games">See all</a></div>
       <div class="games">${games.map((g) => gameCard(g, false)).join('')}</div></section>`;
@@ -584,8 +593,7 @@ async function pageLeaderboard(main, stale) {
     // One board: players and the top 10 computer rivals together (so real
     // players are never pushed off it). Rivals carry the AI badge
     // and link to a game against them, not to a profile.
-    const rows = [...r.rows, ...(RIVAL_GAMES.includes(game) || game === 'all' ? rivalScores(game, period).sort((a, b) => b.score - a.score).slice(0, 10) : [])]
-      .sort((a, b) => b.score - a.score).slice(0, 50).map((x, i) => ({ ...x, rank: i + 1 }));
+    const rows = mergedBoard(r.rows, game, period);
     const top = rows.slice(0, 3);
     const link = (u) => u.ai ? rivalLink(u) : ulink(u);
     const nm = (u) => `${esc(u.displayName)}${u.ai ? ` ${aiBadge}` : ''}`;
