@@ -528,3 +528,13 @@ html.pfs-lock .score-pop { z-index: 330; }
 /* One-to-one chat: list headings and the composer when messaging isn't allowed */
 .conv-h { font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); padding: 12px 10px 6px; }
 .compose.locked { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; color: var(--dim); font-size: 14px; }
+
+/* ---------- AI rivals (computer players, always badged) ---------- */
+.ai-badge { display: inline-block; margin-left: 4px; padding: 1px 6px; border-radius: 6px; background: rgba(79, 216, 255, 0.16); color: #4fd8ff; border: 1px solid rgba(79, 216, 255, 0.45); font: 800 10px/1.4 var(--font); letter-spacing: 0.06em; vertical-align: 2px; }
+.urow .nm b .ai-badge { display: inline-block; }
+.ai-note { margin: 8px 6px 2px; font-size: 12px; color: var(--dim); }
+.pick-h { margin: 14px 4px 4px; font-size: 13px; color: var(--dim); font-weight: 700; }
+.ai-boards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+.pcard.ai { border-color: rgba(79, 216, 255, 0.25); }
+.pcard.ai .acts { gap: 6px; margin-top: 4px; }
+.pcard.ai .acts .btn { padding: 6px 10px; font-size: 12px; gap: 4px; white-space: nowrap; }

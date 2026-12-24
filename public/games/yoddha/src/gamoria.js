@@ -5,7 +5,10 @@
 //    (?gm=host) and passes its code to the site, or joins the room the
 //    challenger opened (?gm=join&code=XXXXX),
 //  - fills in the player's Gamoria name for online battles,
-//  - reports each Rann Bhoomi (battle royale) result: placing, defeats and a win.
+//  - reports each Rann Bhoomi (battle royale) result: placing, defeats and a win,
+//  - opens a fight against a Gamoria AI rival (?ai=quick|br&rival=Name&diff=hard):
+//    a Quick fight at their difficulty, or Rann Bhoomi with them among the bots.
+//    They are computer players, and a badge says so.
 // Outside an iframe it does nothing, so the game also runs on its own.
 import { BattleRoyale } from './br_ui.js';
 
@@ -43,6 +46,44 @@ function attachBR() {
   };
 }
 
+// ---- Gamoria AI rivals (computer players, always labelled as AI)
+const RIVAL = (Q.get('rival') || '').replace(/[<>&"']/g, '').trim().slice(0, 18);
+const AI_MODE = Q.get('ai');
+const DIFFS = ['easy', 'normal', 'hard', 'legend'];
+function rivalBadge(text) {
+  const el = document.createElement('div');
+  el.textContent = text;
+  el.style.cssText = 'position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:9999;pointer-events:none;padding:6px 14px;border-radius:99px;background:rgba(10,8,30,.78);color:#fff;font:700 13px system-ui,sans-serif;border:1px solid rgba(255,210,63,.6);transition:opacity .8s';
+  document.body.appendChild(el);
+  setTimeout(() => { el.style.opacity = '0'; }, 9000);
+  setTimeout(() => el.remove(), 10000);
+}
+function openRival(game) {
+  if (!RIVAL || (AI_MODE !== 'quick' && AI_MODE !== 'br')) return;
+  const wait = setInterval(() => {
+    if (game.screen !== 'title') return;
+    clearInterval(wait);
+    game.audio.init?.();
+    if (AI_MODE === 'br') {
+      // The rival joins the bots, with a sharper skill.
+      const roster = BattleRoyale.prototype.rosterBots;
+      BattleRoyale.prototype.rosterBots = function (n, R) {
+        const out = roster.call(this, n, R);
+        if (out[0]) { out[0].name = `${RIVAL} (AI)`; out[0].skill = 0.85; }
+        return out;
+      };
+      game.brc ||= new BattleRoyale(game);
+      game.brc.open();
+      rivalBadge(`🤖 ${RIVAL} (AI rival) is in this Rann Bhoomi. Set up the battle and outlast them!`);
+    } else {
+      game.openSelect({ mode: 'quick' });
+      const d = DIFFS.indexOf(Q.get('diff') || 'normal');
+      if (game.sel && d >= 0) { game.sel.diff = d; game.renderSelect?.(); }
+      rivalBadge(`🤖 Quick fight vs ${RIVAL} (AI rival). Pick your warrior!`);
+    }
+  }, 100);
+}
+
 function attach(game) {
   // The game has its own full screen buttons (menu and pause), so the site
   // can leave out its close button that would sit over the fight timer.
@@ -74,6 +115,7 @@ function attach(game) {
     return r;
   };
 
+  openRival(game);
   const gm = Q.get('gm');
   if (gm === 'host' || gm === 'join') {
     const go = () => {

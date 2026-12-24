@@ -1,6 +1,7 @@
 // Gamoria front end: a small single-page app with no build step. Data and
 // realtime events come from Firebase through ./backend.js.
 import { api as backendApi, socket as backendSocket, ready as backendReady, currentUser, watchDM } from './backend.js';
+import { RIVAL_MODES, RIVAL_GAMES, rivalsReady, rivalBoard, rivalLink, rivalById, rivalGameParams, msToNextSlot } from './rivals.js';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -84,6 +85,20 @@ function statusLine(u) {
   return '<i class="dot"></i> Online';
 }
 const gameName = (id) => S.gmap[id]?.name || id;
+
+// ---- AI rivals (computer players; always badged as AI, see rivals.js)
+const aiBadge = '<span class="ai-badge" title="Computer player">AI</span>';
+const rivalSub = (r) => `${esc(r.tier.name)} · ${esc(r.city)}`;
+function rivalRow(r, { mode = r.mode, score = null, rank = null } = {}) {
+  const m = RIVAL_MODES[mode];
+  return `<div class="urow ai">${rank ? `<span class="rk r${rank}">${rank}</span>` : ''}${av(r, 'sm', false)}<div class="nm"><b>${esc(r.displayName)} ${aiBadge}</b><span>${score != null ? rivalSub(r) : `${m.icon} Ready for ${esc(m.label)} · ${esc(r.tier.name)}`}</span></div>${score != null ? `<span class="sc">${compact(score)}<small>pts</small></span>` : `<a class="btn sm primary" href="${rivalLink(r, mode)}" aria-label="Play ${esc(r.displayName)} (AI) at ${esc(m.label)}">${ic('play')} Play</a>`}</div>`;
+}
+function rivalCard(r) {
+  const modes = Object.entries(RIVAL_MODES).filter(([, m]) => S.gmap[m.game]);
+  return `<div class="pcard ai">${av(r, 'lg', false)}<b>${esc(r.displayName)} ${aiBadge}</b><span class="handle">${rivalSub(r)}</span><span class="st-line">${RIVAL_MODES[r.mode].icon} Ready for ${esc(RIVAL_MODES[r.mode].label)}</span>
+    <div class="acts" style="flex-wrap:wrap;justify-content:center">${modes.map(([k, m]) => `<a class="btn sm ${k === r.mode ? 'primary' : ''}" href="${rivalLink(r, k)}">${m.icon} ${esc(m.label)}</a>`).join('')}</div></div>`;
+}
+const RIVAL_NOTE = 'AI rivals are computer players. Play one any time: your score counts like any game against the computer. They never appear on the real leaderboards.';
 
 function toast(text, kind = '', emoji = '', ms = 3800) {
   const el = document.createElement('div');
@@ -225,18 +240,22 @@ function openInvite({ game, username } = {}) {
   const draw = (filter = '') => {
     const others = S.online.filter((u) => u.id !== S.me.id && (!username || u.username === username))
       .filter((u) => !filter || (u.displayName + u.username).toLowerCase().includes(filter.toLowerCase()));
-    return others.length ? others.map((u) => `<div class="urow">${av(u, 'sm')}<div class="nm"><b>${esc(u.displayName)}</b><span>${statusLine(u)}</span></div><button class="btn sm primary" data-invite="${esc(u.username)}">${ic('sword')} Invite</button></div>`).join('')
-      : `<div class="empty-state"><div class="big">🌙</div>${username ? 'This player is offline right now.' : 'No other players are online right now. Share Gamoria with a friend!'}</div>`;
+    const people = others.map((u) => `<div class="urow">${av(u, 'sm')}<div class="nm"><b>${esc(u.displayName)}</b><span>${statusLine(u)}</span></div><button class="btn sm primary" data-invite="${esc(u.username)}">${ic('sword')} Invite</button></div>`).join('');
+    // AI rivals for this game, so there is always someone to play.
+    const rivals = username ? [] : rivalsReady(Date.now(), selGame).filter((r) => !filter || r.displayName.toLowerCase().includes(filter.toLowerCase())).slice(0, 6);
+    const ai = rivals.length ? `<h4 class="pick-h">🤖 AI rivals ready for ${esc(gameName(selGame))}</h4>${rivals.map((r) => rivalRow(r)).join('')}<p class="ai-note">${RIVAL_NOTE}</p>` : '';
+    if (others.length) return people + ai;
+    return `<div class="empty-state" style="padding:14px"><div class="big">🌙</div>${username ? 'This player is offline right now.' : 'No other players are online right now. Share Gamoria with a friend, or play an AI rival.'}</div>${ai}`;
   };
   const m = modal(`<h2>Challenge a player</h2><p class="sub">Pick a game, then invite someone who is online. They get 60 seconds to accept.</p>
     <div class="game-pick">${mpGames.map((g) => `<button data-g="${g.id}" class="${g.id === selGame ? 'on' : ''}"><img src="${g.cover}" alt=""><span>${esc(g.name)}</span></button>`).join('')}</div>
     ${username ? '' : `<div class="search" style="max-width:none;margin-bottom:10px">${ic('search')}<input id="invQ" placeholder="Search online players"></div>`}
     <div class="pick-list" id="invList">${draw()}</div>`, 'wide');
-  $$('[data-g]', m).forEach((b) => b.onclick = () => { selGame = b.dataset.g; $$('[data-g]', m).forEach((x) => x.classList.toggle('on', x === b)); });
+  $$('[data-g]', m).forEach((b) => b.onclick = () => { selGame = b.dataset.g; $$('[data-g]', m).forEach((x) => x.classList.toggle('on', x === b)); $('#invList', m).innerHTML = draw($('#invQ', m)?.value || ''); });
   $('#invQ', m)?.addEventListener('input', (e) => { $('#invList', m).innerHTML = draw(e.target.value); });
   const prevPresence = onPresence;
   onPresence = () => { prevPresence?.(); if (m.isConnected) $('#invList', m).innerHTML = draw($('#invQ', m)?.value || ''); else onPresence = prevPresence; };
-  m.addEventListener('click', (e) => { const b = e.target.closest('[data-invite]'); if (b) sendInvite(b.dataset.invite, selGame); });
+  m.addEventListener('click', (e) => { const b = e.target.closest('[data-invite]'); if (b) sendInvite(b.dataset.invite, selGame); if (e.target.closest('.urow.ai a')) closeModal(); });
 }
 
 // ------------------------------------------------------------------ auth
@@ -371,9 +390,20 @@ function renderSide() {
   const list = others.length ? others.map((u) => `<div class="urow"><a href="${ulink(u)}">${av(u, 'sm')}</a><a class="nm" href="${ulink(u)}"><b>${esc(u.displayName)}</b><span>${statusLine(u)}</span></a><button class="icon-btn" style="width:32px;height:32px" data-act="invite" data-user="${esc(u.username)}" title="Challenge ${esc(u.displayName)}" aria-label="Challenge ${esc(u.displayName)}">${ic('sword')}</button></div>`).join('')
     : `<div class="empty-state" style="padding:14px">${S.me ? 'You are the only player online.' : 'Sign in to appear online.'}</div>`;
   const existing = $('#sideOnline', side);
-  if (existing) { existing.innerHTML = list; $('#sideOnlineN', side).textContent = S.online.length; return; }
-  side.innerHTML = `<section class="panel"><div class="panel-h"><h3><i class="dot pulse"></i> Online now · <span id="sideOnlineN">${S.online.length}</span></h3><a class="link" href="/players">All</a></div><div class="online-list" id="sideOnline">${list}</div></section>`;
+  if (existing) { existing.innerHTML = list; $('#sideOnlineN', side).textContent = S.online.length; renderSideRivals(); return; }
+  side.innerHTML = `<section class="panel"><div class="panel-h"><h3><i class="dot pulse"></i> Online now · <span id="sideOnlineN">${S.online.length}</span></h3><a class="link" href="/players">All</a></div><div class="online-list" id="sideOnline">${list}</div></section>
+    <section class="panel" style="margin-top:14px"><div class="panel-h"><h3>🤖 AI rivals · ready to play</h3><a class="link" href="/players?tab=ai">All</a></div><div class="online-list" id="sideRivals"></div><p class="ai-note">Computer players. A new line-up every 15 minutes.</p></section>`;
+  renderSideRivals();
 }
+let rivalSlotT = 0;
+function renderSideRivals() {
+  const el = $('#sideRivals'); if (!el) return;
+  el.innerHTML = rivalsReady().filter((r) => S.gmap[RIVAL_MODES[r.mode].game]).slice(0, 6).map((r) => rivalRow(r)).join('');
+  // The line-up changes every 15 minutes: redraw then.
+  clearTimeout(rivalSlotT);
+  rivalSlotT = setTimeout(() => { renderSideRivals(); if (location.pathname === '/players') onRivalSlot?.(); }, msToNextSlot() + 500);
+}
+let onRivalSlot = null;
 function msgHtml(m, prev) {
   const mine = m.from.id === S.me?.id;
   const cont = prev && prev.from.id === m.from.id && m.at - prev.at < 120e3;
@@ -538,6 +568,10 @@ async function pageLeaderboard(main, stale) {
       <div class="panel" style="overflow-x:auto"><table class="table"><thead><tr><th>#</th><th>Player</th><th class="num hide-m">Games</th><th class="num hide-m">Wins</th><th class="num">${game === 'all' ? 'Total' : 'Best'}</th></tr></thead><tbody>
       ${rows.map((x) => `<tr class="${x.user.id === S.me?.id ? 'me' : ''}"><td><span class="rk r${x.rank}">${x.rank}</span></td><td><a class="who" href="${ulink(x.user)}">${av(x.user, 'sm')}<b>${esc(x.user.displayName)}</b></a></td><td class="num hide-m">${fmt(x.plays)}</td><td class="num hide-m">${fmt(x.wins)}</td><td class="num">${fmt(x.score)}</td></tr>`).join('')}
       </tbody></table></div>`;
+    // The AI rivals' own board, kept apart from the real one.
+    const aiGames = RIVAL_GAMES.filter((g) => S.gmap[g] && (game === 'all' || game === g));
+    if (aiGames.length) $('#lbBody').insertAdjacentHTML('beforeend', `<section class="sec"><div class="sec-h"><div><h2>🤖 AI rivals · today's scores to beat</h2><p>${RIVAL_NOTE} A new board every day.</p></div></div>
+      <div class="ai-boards">${aiGames.map((g) => `<div class="panel"><div class="panel-h"><h3>${esc(gameName(g))}</h3></div><div class="panel-b rows">${rivalBoard(g).map((x) => rivalRow(x.user, { score: x.score, rank: x.rank })).join('')}</div></div>`).join('')}</div></section>`);
   };
   $('#lbGame').onclick = (e) => { const b = e.target.closest('[data-g]'); if (b) { game = b.dataset.g; load(); } };
   $('#lbPeriod').onclick = (e) => { const b = e.target.closest('[data-p]'); if (b) { period = b.dataset.p; load(); } };
@@ -553,12 +587,17 @@ async function pagePlayers(main, stale) {
   if (!S.games.length) await loadGames();
   let tab = new URLSearchParams(location.search).get('tab') || 'online';
   main.innerHTML = `<div class="page-h"><h1>Players</h1><p>Find friends, follow rivals and challenge whoever is online.</p></div>
-    <div class="lb-filters"><div class="chips" id="plTabs">${[['online', 'Online now'], ['following', 'Following'], ['followers', 'Followers'], ['all', 'Everyone']].map(([k, l]) => `<button class="chip" data-t="${k}">${l}</button>`).join('')}</div>
+    <div class="lb-filters"><div class="chips" id="plTabs">${[['online', 'Online now'], ['ai', '🤖 AI rivals'], ['following', 'Following'], ['followers', 'Followers'], ['all', 'Everyone']].map(([k, l]) => `<button class="chip" data-t="${k}">${l}</button>`).join('')}</div>
     <label class="search">${ic('search')}<input id="plQ" placeholder="Search players" aria-label="Search players"></label></div><div id="plBody"></div>`;
   const load = async () => {
     $$('#plTabs .chip').forEach((b) => b.classList.toggle('on', b.dataset.t === tab));
     const q = $('#plQ').value.trim();
     const body = $('#plBody');
+    if (!q && tab === 'ai') {
+      const ready = rivalsReady().filter((r) => S.gmap[RIVAL_MODES[r.mode].game]);
+      body.innerHTML = `<p class="ai-note" style="margin:0 0 12px">${RIVAL_NOTE} The line-up changes every 15 minutes.</p><div class="pcards">${ready.map(rivalCard).join('')}</div>`;
+      return;
+    }
     if (!q && (tab === 'following' || tab === 'followers') && !S.me) { body.innerHTML = `<div class="panel"><div class="empty-state" style="padding:40px"><div class="big">⭐</div>Sign in to follow players.<p><button class="btn primary" data-act="login">Sign in</button></p></div></div>`; return; }
     let users;
     if (q) users = (await api('/users?q=' + encodeURIComponent(q))).users;
@@ -568,11 +607,12 @@ async function pagePlayers(main, stale) {
     if (stale()) return;
     const extra = !q && tab === 'online' && S.visitors > 0 ? `<p style="color:var(--dim)">+ ${fmt(S.visitors)} visitor${S.visitors > 1 ? 's' : ''} browsing without an account</p>` : '';
     body.innerHTML = users.length ? `${extra}<div class="pcards">${users.map(playerCard).join('')}</div>`
-      : `${extra}<div class="panel"><div class="empty-state" style="padding:40px"><div class="big">${tab === 'online' ? '🌙' : '🔍'}</div>${q ? 'No players match that search.' : tab === 'online' ? 'Nobody else is online right now.' : tab === 'following' ? "You aren't following anyone yet." : tab === 'followers' ? 'No followers yet. Play more and climb the ranks!' : 'No players yet.'}</div></div>`;
+      : `${extra}<div class="panel"><div class="empty-state" style="padding:40px"><div class="big">${tab === 'online' ? '🌙' : '🔍'}</div>${q ? 'No players match that search.' : tab === 'online' ? 'Nobody else is online right now. <a class="link" href="/players?tab=ai">Play an AI rival</a>' : tab === 'following' ? "You aren't following anyone yet." : tab === 'followers' ? 'No followers yet. Play more and climb the ranks!' : 'No players yet.'}</div></div>`;
   };
   $('#plTabs').onclick = (e) => { const b = e.target.closest('[data-t]'); if (b) { tab = b.dataset.t; $('#plQ').value = ''; history.replaceState({}, '', '/players?tab=' + tab); load(); } };
   let deb; $('#plQ').oninput = () => { clearTimeout(deb); deb = setTimeout(load, 250); };
   onPresence = () => { if (tab === 'online' && !$('#plQ').value) load(); };
+  onRivalSlot = () => { if (tab === 'ai') load(); };
   await load();
 }
 
@@ -726,19 +766,25 @@ async function pagePlay(main, stale, id) {
   let waiting = !match && S.pending?.game === id ? S.pending : null;
   let waitCode = null; // Yoddha: the room the challenger already opened
   let oppScore = 0;
+  // Playing one of the AI rivals (a computer player): ?rival=ai-arjun&rm=quick
+  const rivalMode = RIVAL_MODES[qs.get('rm')]?.game === id ? qs.get('rm') : Object.keys(RIVAL_MODES).find((k) => RIVAL_MODES[k].game === id);
+  const rival = !match && rivalMode ? rivalById(qs.get('rival')) : null;
+  const aiPick = RIVAL_GAMES.includes(id) && !match;
   const vsbar = (m) => `<div class="vsbar"><div class="p">${av(S.me, 'sm', false)}<div><b>You</b><span id="vsMe">${m.game === 'glassbreaker' ? '0' : 'ready'}</span></div></div><span class="vs">VS</span><div class="p">${av(m.opponent, 'sm', false)}<div><b>${esc(m.opponent.displayName)}</b><span id="vsOpp">${m.game === 'glassbreaker' ? '0' : 'connecting'}</span></div></div><span class="grow"></span><button class="btn sm danger" id="leaveMatch">${ic('x')} Leave match</button></div>`;
   main.style.setProperty('--ac', g.accent);
   main.innerHTML = `<div class="play-top" style="--ac:${g.accent}"><a class="icon-btn" href="/games" aria-label="Back to games">${ic('back')}</a><h1>${esc(g.name)}<small>${esc(g.subtitle)}</small></h1><span class="grow"></span>
       ${g.multiplayer && !match && !waiting ? `<button class="btn" data-act="invite" data-game="${g.id}" id="chalBtn">${ic('sword')} Challenge a player</button>` : ''}
+      ${aiPick && !waiting ? `<button class="btn" id="aiBtn">🤖<span class="hide-m">Play an AI rival</span></button>` : ''}
       <button class="btn" id="reloadBtn" title="Restart game">${ic('reload')}<span class="hide-m">Restart</span></button>
       <button class="btn primary" id="fsBtn">${ic('full')}<span class="hide-m">Full screen</span></button></div>
-    <div id="vsSlot">${match ? vsbar(match) : ''}</div>
+    <div id="vsSlot">${match ? vsbar(match) : rival ? `<div class="vsbar ai"><div class="p">${av(S.me, 'sm', false)}<div><b>You</b><span>ready</span></div></div><span class="vs">VS</span><div class="p">${av(rival, 'sm', false)}<div><b>${esc(rival.displayName)} ${aiBadge}</b><span>${RIVAL_MODES[rivalMode].icon} ${esc(RIVAL_MODES[rivalMode].label)} · ${esc(rival.tier.name)}</span></div></div><span class="grow"></span><a class="btn sm" href="/play/${id}">${ic('x')} No rival</a></div>` : ''}</div>
     <div class="stage" id="stage" style="--ac:${g.accent}">
-      ${match || waiting ? '' : `<div class="cover-launch" id="launch"><img src="${g.cover}" alt=""><div class="inner"><span class="play-ov"><span>${ic('play')}</span></span><b class="display" style="font-size:22px">Tap to play</b><span style="color:var(--dim)">${esc(g.controls)}</span></div></div>`}
+      ${match || waiting ? '' : `<div class="cover-launch" id="launch"><img src="${g.cover}" alt=""><div class="inner"><span class="play-ov"><span>${ic('play')}</span></span><b class="display" style="font-size:22px">${rival ? `Tap to play ${esc(rival.displayName)} (AI)` : 'Tap to play'}</b><span style="color:var(--dim)">${esc(g.controls)}</span></div></div>`}
     </div>
     <div class="play-grid">
       <div class="panel about"><div class="panel-h"><h3>${ic('games')} About</h3></div><div class="panel-b"><p>${esc(g.description)}</p><dl class="kv"><dt>Genre</dt><dd>${esc(g.genre)}</dd><dt>Controls</dt><dd>${esc(g.controls)}</dd><dt>Multiplayer</dt><dd>${!g.multiplayer ? esc(g.mpNote || 'Single player') : g.id === 'yoddha' ? 'Online 1v1 fights' : 'Live versus score race'}</dd></dl></div></div>
       <div class="panel"><div class="panel-h"><h3>${ic('target')} Your record</h3></div><div class="panel-b" id="myRec"></div></div>
+      ${RIVAL_GAMES.includes(id) ? `<div class="panel"><div class="panel-h"><h3>🤖 AI rivals today</h3><a class="link" href="/players?tab=ai">All</a></div><div class="panel-b rows">${rivalBoard(id, Date.now(), 6).map((x) => rivalRow(x.user, { score: x.score, rank: x.rank })).join('')}<p class="ai-note">Computer players: beat their scores. Not on the real leaderboard.</p></div></div>` : ''}
       <div class="panel"><div class="panel-h"><h3>${ic('trophy')} Top scores</h3><div class="chips" id="gpPeriod">${[['day', 'Today'], ['month', 'Month'], ['all', 'All']].map(([k, l]) => `<button class="chip ${k === 'all' ? 'on' : ''}" style="padding:4px 10px;font-size:12px" data-p="${k}">${l}</button>`).join('')}</div></div><div class="panel-b rows" id="gpLb"></div></div>
     </div>`;
 
@@ -757,6 +803,7 @@ async function pagePlay(main, stale, id) {
   const params = () => {
     const p = new URLSearchParams({ embed: '1' });
     if (S.me) p.set('name', S.me.displayName);
+    if (rival && !match) for (const [k, v] of Object.entries(rivalGameParams(rival, rivalMode))) p.set(k, v);
     if (match) {
       p.set('match', match.id);
       if (g.id === 'glassbreaker') { p.set('mode', 'versus'); p.set('seed', match.seed); p.set('opp', match.opponent.displayName); }
@@ -797,6 +844,11 @@ async function pagePlay(main, stale, id) {
   $('#launch') && ($('#launch').onclick = () => { if (matchMedia('(max-width: 860px), (pointer: coarse) and (max-height: 600px)').matches) goFull(); else launch(); });
   $('#fsBtn').onclick = () => { if (FS.on) FS.exit(); else goFull(); };
   $('#reloadBtn').onclick = () => { if (frame) launch(); };
+  if ($('#aiBtn')) $('#aiBtn').onclick = () => {
+    const ready = rivalsReady(Date.now(), id);
+    const m = modal(`<h2>🤖 Play an AI rival</h2><p class="sub">${RIVAL_NOTE}</p><div class="pick-list">${ready.length ? ready.map((r) => rivalRow(r)).join('') : '<div class="empty-state">No rivals are up for this game right now. A new line-up comes every 15 minutes.</div>'}</div>`, 'wide');
+    m.addEventListener('click', (e) => { if (e.target.closest('.urow.ai a')) closeModal(); });
+  };
 
   const startMatch = () => {
     $('#vsSlot').innerHTML = vsbar(match); $('#chalBtn')?.remove();

@@ -11,7 +11,7 @@ Games listed now:
 
 ## Features
 
-- Home page with a featured-games carousel, live stats (online now, registered players, games played, total points, games today), **Player of the Day** and **Player of the Month**, top players and a live activity feed.
+- Home page with a featured-games carousel, **Player of the Day** and **Player of the Month**, and the games.
 - Leaderboards per game or overall, for today, this week, this month or all time.
 - Accounts: sign up with a username and password, or play as a guest (a guest can later pick a username and password and keep everything). Profiles with avatar, colour, bio, best scores and recent games.
 - Social: follow and unfollow players, follower and following lists, and a list of who is online and what they are playing.
@@ -19,6 +19,10 @@ Games listed now:
 - Challenges: invite an online player to a multiplayer game. They get 60 seconds to accept, then both are taken into the match.
   - Yoddha: the challenger's game opens an online room and the site passes the room code to the other player, who joins it automatically.
   - ORBIX: both players get the same levels and see each other's score live. Highest score after 90 seconds wins.
+- **AI rivals** (`public/js/rivals.js`): 50 computer players with Indian names that anyone can play at any time. They carry an **AI** badge everywhere and are never counted as players online, put on the real leaderboards or sent invites.
+  - Where: an "AI rivals · ready to play" panel beside every page, an **AI rivals** tab on Players, AI rivals in the Challenge window, a **Play an AI rival** button and a "today" panel on the KiteVerse and YODDHA pages, and a separate board on the Leaderboard.
+  - Who is ready to play changes every 15 minutes. Their board of scores to beat changes every day (India time). Both are worked out from the time, so every visitor sees the same rivals and nothing is stored.
+  - Playing one opens the game against the computer, named after the rival: a KiteVerse kite duel at their skill (`?rival=&rskill=&rav=&rstyle=`), or a YODDHA Quick fight at their difficulty, or Rann Bhoomi with them among the bots (`?ai=quick|br&rival=&diff=`, handled in `games/yoddha/src/gamoria.js`). Your result scores like any game against the computer.
 
 ## How it is built
 
@@ -79,6 +83,7 @@ public/              the website (served as-is)
   js/app.js          single-page app: pages, chat, invites, game embedding
   js/backend.js      Firebase data layer
   js/games.js        the game catalogue: add an entry here to list a new game
+  js/rivals.js       AI rivals: the roster, the 15-minute line-up and the daily board
   css/app.css        styles (desktop and mobile)
   vendor/firebase.js Firebase JS SDK bundle (rebuild with: npm install && npm run build:vendor)
   games/yoddha/      YODDHA (copied from the Yodhha repository), plus src/gamoria.js, the platform bridge
