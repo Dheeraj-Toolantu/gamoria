@@ -4,6 +4,7 @@ A multiplayer game platform. Visitors play games in the browser on desktop or mo
 
 Games listed now:
 
+- **KiteVerse – Fly · Fight · Catch**: kite fighting with real kite physics (campaign, tournament, Friend Battle rooms), a Sky Map where you travel to wild kites and catch them in camera AR, nearby players, and a realistic kite simulator. Built from the ARGames repository.
 - **YODDHA – Rise of Legends**: 3D fighting game (from the Yodhha repository) with online 1v1 battles and Rann Bhoomi, a battle royale for up to 24 warriors on a real-world map (offline against CPU warriors, or online rooms with friends).
 - **GLASS BREAKER – Neon Runner**: neon 3D endless runner (a web port of the ShadowPlay Android game): smash glass by tapping, swipe to dodge. Single player.
 - **ORBIX – Shatter Everything**: arcade glass brick-breaker with a 90-second live Versus race.
@@ -82,6 +83,7 @@ public/              the website (served as-is)
   vendor/firebase.js Firebase JS SDK bundle (rebuild with: npm install && npm run build:vendor)
   games/yoddha/      YODDHA (copied from the Yodhha repository), plus src/gamoria.js, the platform bridge
                      (scores for fights and Rann Bhoomi, challenge rooms) and the full-screen handover in src/main.js
+  games/kiteverse/   KiteVerse: the web build of the ARGames repository (do not edit here, see below)
   games/glassbreaker/ ORBIX
   games/glassrunner/ GLASS BREAKER, ported from the Android app: src/ mirrors the Kotlin packages,
                      src/gfx.js stands in for android.graphics, src/gamoria.js reports scores
@@ -97,6 +99,36 @@ firebase.json        Hosting, rules and emulator settings
 - `index.html`: one extra line, `<script type="module" src="./src/gamoria.js"></script>`, after the `main.js` script.
 - `src/main.js`: the full-screen handover to the site (`inGamoria`, `siteFs`, and the `{ gamoria: 'fs' }` listener).
 - `vendor/peerjs/` is a local copy of PeerJS for online play.
+
+## Updating KiteVerse from its repository
+
+`public/games/kiteverse/` is the built web app from the ARGames repository (Vite + TypeScript), so don't edit it here. In ARGames, run:
+
+```bash
+npm run build:gamoria -- ../gamoria
+```
+
+This builds the game and replaces `public/games/kiteverse/` in the Gamoria checkout given (here `../gamoria`).
+
+Inside Gamoria (the page opens it with `?embed=1&name=…`):
+
+- **Scores** go to the site through `src/platform.ts`, up to 20,000 a round, with at most one every 4.5 s:
+  - battles and campaign levels: the battle score, mode `story`, or `solo` for Free Flight
+  - Sky Arena duels: the score + 1,500 for a win, mode `solo`
+  - Friend Battles: the score + 1,000 for a win, mode `online`
+  - catching a wild kite: 500, plus up to 4,000 for rarity, 1,000 for a new Dex entry and 200 for a first-throw catch, mode `solo`
+  - simulator flights: skill score × 50 + 100 per ring + 500 for a passed lesson, mode `practice`
+- The Gamoria player's name fills in KiteVerse's first-run name box.
+- The game's offline service worker is not registered.
+- The game frame is allowed the camera (AR and fingertip tracking), location (Sky Map) and motion sensors (tilt steering and the 360° sky), through the `allow` field in `games.js`.
+
+KiteVerse keeps its own data in the same Firebase project, through an anonymous sign-in that is separate from the Gamoria account:
+
+- `kiteNearby`: opt-in nearby players
+- `kiteInbox`: battle challenges between them
+- `kiteCatches`: caught wild kites, so a kite vanishes for everyone
+
+Their rules are the KiteVerse section of `firestore.rules`. Documents carry an `expireAt` field: add a TTL policy on `expireAt` for each of the three collections (Firestore → TTL) so old ones are deleted.
 
 ## Adding a game
 

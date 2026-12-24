@@ -745,7 +745,7 @@ async function pagePlay(main, stale, id) {
       ${match || waiting ? '' : `<div class="cover-launch" id="launch"><img src="${g.cover}" alt=""><div class="inner"><span class="play-ov"><span>${ic('play')}</span></span><b class="display" style="font-size:22px">Tap to play</b><span style="color:var(--dim)">${esc(g.controls)}</span></div></div>`}
     </div>
     <div class="play-grid">
-      <div class="panel about"><div class="panel-h"><h3>${ic('games')} About</h3></div><div class="panel-b"><p>${esc(g.description)}</p><dl class="kv"><dt>Genre</dt><dd>${esc(g.genre)}</dd><dt>Controls</dt><dd>${esc(g.controls)}</dd><dt>Multiplayer</dt><dd>${!g.multiplayer ? 'Single player' : g.id === 'yoddha' ? 'Online 1v1 fights' : 'Live versus score race'}</dd></dl></div></div>
+      <div class="panel about"><div class="panel-h"><h3>${ic('games')} About</h3></div><div class="panel-b"><p>${esc(g.description)}</p><dl class="kv"><dt>Genre</dt><dd>${esc(g.genre)}</dd><dt>Controls</dt><dd>${esc(g.controls)}</dd><dt>Multiplayer</dt><dd>${!g.multiplayer ? esc(g.mpNote || 'Single player') : g.id === 'yoddha' ? 'Online 1v1 fights' : 'Live versus score race'}</dd></dl></div></div>
       <div class="panel"><div class="panel-h"><h3>${ic('target')} Your record</h3></div><div class="panel-b" id="myRec"></div></div>
       <div class="panel"><div class="panel-h"><h3>${ic('trophy')} Top scores</h3><div class="chips" id="gpPeriod">${[['day', 'Today'], ['month', 'Month'], ['all', 'All']].map(([k, l]) => `<button class="chip ${k === 'all' ? 'on' : ''}" style="padding:4px 10px;font-size:12px" data-p="${k}">${l}</button>`).join('')}</div></div><div class="panel-b rows" id="gpLb"></div></div>
     </div>`;
@@ -778,7 +778,7 @@ async function pagePlay(main, stale, id) {
     frame = document.createElement('iframe');
     frame.src = `${g.url}?${params()}`;
     frame.title = g.name;
-    frame.allow = 'fullscreen; autoplay; gamepad; clipboard-write; screen-wake-lock';
+    frame.allow = 'fullscreen; autoplay; gamepad; clipboard-write; screen-wake-lock' + (g.allow ? '; ' + g.allow : '');
     frame.setAttribute('allowfullscreen', '');
     stage.prepend(frame);
     frame.addEventListener('load', () => { try { frame.contentWindow.focus(); } catch (e) {} tellFrame(); });

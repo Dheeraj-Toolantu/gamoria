@@ -2,6 +2,27 @@
 // add an entry here, and add its score limit to caps() in firestore.rules.
 export const GAMES = [
   {
+    id: 'kiteverse',
+    name: 'KiteVerse',
+    subtitle: 'Fly · Fight · Catch',
+    genre: 'AR Kite Battles',
+    tagline: 'Cross strings, cut kites, and travel the real map to catch wild ones.',
+    description:
+      'Kite fighting, from the rooftop festivals of India. Steer your patang with real kite physics: pull to climb and saw, release to give line, spin the reel, and cut your rival when the strings cross. Fight AI rivals through a campaign and tournament, or a friend in a live room. On the Sky Map wild kites appear around you: walk there (or let your flyer travel there for you), then hook one in AR with your camera. There is also a realistic kite simulator with lessons, ring courses and a festival. Works in AR with your camera, or in a no-camera 2D sky.',
+    url: '/games/kiteverse/index.html',
+    cover: '/img/kiteverse-cover.svg',
+    accent: '#ff3d6e',
+    accent2: '#2f7bff',
+    tags: ['AR', 'Kite fighting', 'Map', 'Simulator', 'Collect'],
+    controls: 'Touch (PULL, RELEASE, reel), keyboard or gamepad',
+    multiplayer: false,
+    mpNote: 'Friend Battle rooms inside the game, and nearby players on the map',
+    orientation: 'any',
+    // Camera for AR and fingertip tracking, location for the Sky Map, motion sensors for tilt and 360° sky.
+    allow: 'camera; geolocation; accelerometer; gyroscope; magnetometer',
+    maxScore: 20000,
+  },
+  {
     id: 'yoddha',
     name: 'YODDHA',
     subtitle: 'Rise of Legends',
