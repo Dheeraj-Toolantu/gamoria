@@ -353,7 +353,8 @@ function renderChrome() {
     : `<button class="btn primary sm" data-act="login">Sign in</button>`;
   renderBadges();
   // The home page shows no online count (header pill or side panel).
-  document.body.classList.toggle('at-home', path === '/');
+  // Home and Players show no online count (header pill or side panel).
+  document.body.classList.toggle('at-home', path === '/' || path === '/players');
   renderSide();
 }
 function renderBadges() {
@@ -389,7 +390,7 @@ function openNotes() {
 function renderSide() {
   const side = $('#side'); if (!side) return;
   const others = S.online.filter((u) => u.id !== S.me?.id).slice(0, 40);
-  if (location.pathname === '/') return renderHomeRivals(side, others);
+  if (location.pathname === '/' || location.pathname === '/players') return renderHomeRivals(side, others);
   if (side.dataset.mode === 'home') { side.innerHTML = ''; }
   side.dataset.mode = 'full';
   const list = others.length ? others.map((u) => `<div class="urow"><a href="${ulink(u)}">${av(u, 'sm')}</a><a class="nm" href="${ulink(u)}"><b>${esc(u.displayName)}</b><span>${statusLine(u)}</span></a><button class="icon-btn" style="width:32px;height:32px" data-act="invite" data-user="${esc(u.username)}" title="Challenge ${esc(u.displayName)}" aria-label="Challenge ${esc(u.displayName)}">${ic('sword')}</button></div>`).join('')
@@ -604,9 +605,11 @@ function playerCard(u) {
 }
 async function pagePlayers(main, stale) {
   if (!S.games.length) await loadGames();
-  let tab = new URLSearchParams(location.search).get('tab') || 'online';
+  // No "Online now" tab here: people online are listed in the Rivals panel.
+  let tab = new URLSearchParams(location.search).get('tab') || 'ai';
+  if (tab === 'online') tab = 'ai';
   main.innerHTML = `<div class="page-h"><h1>Players</h1><p>Find friends, follow rivals and challenge whoever is online.</p></div>
-    <div class="lb-filters"><div class="chips" id="plTabs">${[['online', 'Online now'], ['ai', '🤖 AI rivals'], ['following', 'Following'], ['followers', 'Followers'], ['all', 'Everyone']].map(([k, l]) => `<button class="chip" data-t="${k}">${l}</button>`).join('')}</div>
+    <div class="lb-filters"><div class="chips" id="plTabs">${[['ai', '🤖 AI rivals'], ['following', 'Following'], ['followers', 'Followers'], ['all', 'Everyone']].map(([k, l]) => `<button class="chip" data-t="${k}">${l}</button>`).join('')}</div>
     <label class="search">${ic('search')}<input id="plQ" placeholder="Search players" aria-label="Search players"></label></div><div id="plBody"></div>`;
   const load = async () => {
     $$('#plTabs .chip').forEach((b) => b.classList.toggle('on', b.dataset.t === tab));
@@ -620,17 +623,15 @@ async function pagePlayers(main, stale) {
     if (!q && (tab === 'following' || tab === 'followers') && !S.me) { body.innerHTML = `<div class="panel"><div class="empty-state" style="padding:40px"><div class="big">⭐</div>Sign in to follow players.<p><button class="btn primary" data-act="login">Sign in</button></p></div></div>`; return; }
     let users;
     if (q) users = (await api('/users?q=' + encodeURIComponent(q))).users;
-    else if (tab === 'online') { const r = await api('/online'); users = r.users; }
     else if (tab === 'all') users = (await api('/users')).users;
     else users = (await api(`/users/${encodeURIComponent(S.me.username)}/${tab}`)).users;
     if (stale()) return;
-    const extra = !q && tab === 'online' && S.visitors > 0 ? `<p style="color:var(--dim)">+ ${fmt(S.visitors)} visitor${S.visitors > 1 ? 's' : ''} browsing without an account</p>` : '';
+    const extra = '';
     body.innerHTML = users.length ? `${extra}<div class="pcards">${users.map(playerCard).join('')}</div>`
       : `${extra}<div class="panel"><div class="empty-state" style="padding:40px"><div class="big">${tab === 'online' ? '🌙' : '🔍'}</div>${q ? 'No players match that search.' : tab === 'online' ? 'Nobody else is online right now. <a class="link" href="/players?tab=ai">Play an AI rival</a>' : tab === 'following' ? "You aren't following anyone yet." : tab === 'followers' ? 'No followers yet. Play more and climb the ranks!' : 'No players yet.'}</div></div>`;
   };
   $('#plTabs').onclick = (e) => { const b = e.target.closest('[data-t]'); if (b) { tab = b.dataset.t; $('#plQ').value = ''; history.replaceState({}, '', '/players?tab=' + tab); load(); } };
   let deb; $('#plQ').oninput = () => { clearTimeout(deb); deb = setTimeout(load, 250); };
-  onPresence = () => { if (tab === 'online' && !$('#plQ').value) load(); };
   onRivalSlot = () => { if (tab === 'ai') load(); };
   await load();
 }
