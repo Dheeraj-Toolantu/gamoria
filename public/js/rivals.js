@@ -126,3 +126,29 @@ export function rivalGameParams(r, mode) {
   if (mode === 'quick' || mode === 'br') return { ai: mode, rival: r.displayName, diff: r.tier.id };
   return {};
 }
+
+/**
+ * Rivals' scores for a leaderboard period, worked out the same way as the daily
+ * board: for one game, each rival's best day in the period; for all games, every
+ * day's points added up (like Gamoria's overall ranks). "all" time looks back
+ * 30 days. Rivals with no score are left out.
+ */
+export function rivalScores(game, period, t = Date.now()) {
+  const DAY = 86400e3;
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', day: '2-digit', weekday: 'short' }).formatToParts(new Date(t)).map((x) => [x.type, x.value]));
+  const days = period === 'day' ? 1 : period === 'week' ? 1 + ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(parts.weekday) : period === 'month' ? Number(parts.day) : 30;
+  const games = game === 'all' ? RIVAL_GAMES : RIVAL_GAMES.includes(game) ? [game] : [];
+  const acc = new Map();
+  for (let d = 0; d < days; d++) {
+    for (const g of games) {
+      for (const row of rivalBoard(g, t - d * DAY, RIVALS.length)) {
+        const a = acc.get(row.user.id) || { user: row.user, score: 0, plays: 0, wins: 0 };
+        a.score = game === 'all' ? a.score + row.score : Math.max(a.score, row.score);
+        a.plays += row.plays;
+        a.wins += row.wins;
+        acc.set(row.user.id, a);
+      }
+    }
+  }
+  return [...acc.values()];
+}

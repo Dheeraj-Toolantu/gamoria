@@ -1,7 +1,7 @@
 // Gamoria front end: a small single-page app with no build step. Data and
 // realtime events come from Firebase through ./backend.js.
 import { api as backendApi, socket as backendSocket, ready as backendReady, currentUser, watchDM } from './backend.js';
-import { RIVAL_MODES, RIVAL_GAMES, rivalsReady, rivalBoard, rivalLink, rivalById, rivalGameParams, msToNextSlot } from './rivals.js';
+import { RIVAL_MODES, RIVAL_GAMES, rivalsReady, rivalBoard, rivalScores, rivalLink, rivalById, rivalGameParams, msToNextSlot } from './rivals.js';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -581,17 +581,20 @@ async function pageLeaderboard(main, stale) {
     $$('#lbPeriod .chip').forEach((b) => b.classList.toggle('on', b.dataset.p === period));
     history.replaceState({}, '', `/leaderboard?game=${game}&period=${period}`);
     const r = await api(`/leaderboard?game=${game}&period=${period}&limit=50`); if (stale()) return;
-    const rows = r.rows, top = rows.slice(0, 3);
-    const pod = (r, p) => r ? `<a class="pod p${p}" href="${ulink(r.user)}"><span class="place">${p}</span>${av(r.user, p === 1 ? 'xl' : 'lg')}<b>${esc(r.user.displayName)}</b><span class="score">${compact(r.score)}</span><span class="tag">${fmt(r.plays)} games</span></a>` : `<div class="pod p${p}"><span class="place">${p}</span><span class="av lg">?</span><b style="color:var(--mute)">Open spot</b></div>`;
-    $('#lbBody').innerHTML = !rows.length ? `<div class="panel"><div class="empty-state" style="padding:50px"><div class="big">🏁</div>No scores for this period yet. <a class="link" href="/games">Go set one!</a></div></div>` : `
+    // One board: players and the top 10 computer rivals together (so real
+    // players are never pushed off it). Rivals carry the AI badge
+    // and link to a game against them, not to a profile.
+    const rows = [...r.rows, ...(RIVAL_GAMES.includes(game) || game === 'all' ? rivalScores(game, period).sort((a, b) => b.score - a.score).slice(0, 10) : [])]
+      .sort((a, b) => b.score - a.score).slice(0, 50).map((x, i) => ({ ...x, rank: i + 1 }));
+    const top = rows.slice(0, 3);
+    const link = (u) => u.ai ? rivalLink(u) : ulink(u);
+    const nm = (u) => `${esc(u.displayName)}${u.ai ? ` ${aiBadge}` : ''}`;
+    const pod = (r, p) => r ? `<a class="pod p${p}" href="${link(r.user)}"><span class="place">${p}</span>${av(r.user, p === 1 ? 'xl' : 'lg', !r.user.ai)}<b>${nm(r.user)}</b><span class="score">${compact(r.score)}</span><span class="tag">${fmt(r.plays)} games</span></a>` : `<div class="pod p${p}"><span class="place">${p}</span><span class="av lg">?</span><b style="color:var(--mute)">Open spot</b></div>`;
+    $('#lbBody').innerHTML = `<section class="sec"><div class="sec-h"><div><h2>Rivals · today's scores to beat</h2><p>Players with an ${aiBadge} badge are computer rivals: tap one to play them.</p></div></div>` + (!rows.length ? `<div class="panel"><div class="empty-state" style="padding:50px"><div class="big">🏁</div>No scores for this period yet. <a class="link" href="/games">Go set one!</a></div></div>` : `
       <div class="podium">${pod(top[1], 2)}${pod(top[0], 1)}${pod(top[2], 3)}</div>
       <div class="panel" style="overflow-x:auto"><table class="table"><thead><tr><th>#</th><th>Player</th><th class="num hide-m">Games</th><th class="num hide-m">Wins</th><th class="num">${game === 'all' ? 'Total' : 'Best'}</th></tr></thead><tbody>
-      ${rows.map((x) => `<tr class="${x.user.id === S.me?.id ? 'me' : ''}"><td><span class="rk r${x.rank}">${x.rank}</span></td><td><a class="who" href="${ulink(x.user)}">${av(x.user, 'sm')}<b>${esc(x.user.displayName)}</b></a></td><td class="num hide-m">${fmt(x.plays)}</td><td class="num hide-m">${fmt(x.wins)}</td><td class="num">${fmt(x.score)}</td></tr>`).join('')}
-      </tbody></table></div>`;
-    // The AI rivals' own board, kept apart from the real one.
-    const aiGames = RIVAL_GAMES.filter((g) => S.gmap[g] && (game === 'all' || game === g));
-    if (aiGames.length) $('#lbBody').insertAdjacentHTML('beforeend', `<section class="sec"><div class="sec-h"><div><h2>🤖 AI rivals · today's scores to beat</h2><p>${RIVAL_NOTE} A new board every day.</p></div></div>
-      <div class="ai-boards">${aiGames.map((g) => `<div class="panel"><div class="panel-h"><h3>${esc(gameName(g))}</h3></div><div class="panel-b rows">${rivalBoard(g).map((x) => rivalRow(x.user, { score: x.score, rank: x.rank })).join('')}</div></div>`).join('')}</div></section>`);
+      ${rows.map((x) => `<tr class="${x.user.id === S.me?.id ? 'me' : ''}"><td><span class="rk r${x.rank}">${x.rank}</span></td><td><a class="who" href="${link(x.user)}">${av(x.user, 'sm', !x.user.ai)}<b>${nm(x.user)}</b></a></td><td class="num hide-m">${fmt(x.plays)}</td><td class="num hide-m">${fmt(x.wins)}</td><td class="num">${fmt(x.score)}</td></tr>`).join('')}
+      </tbody></table></div>`) + `</section>`;
   };
   $('#lbGame').onclick = (e) => { const b = e.target.closest('[data-g]'); if (b) { game = b.dataset.g; load(); } };
   $('#lbPeriod').onclick = (e) => { const b = e.target.closest('[data-p]'); if (b) { period = b.dataset.p; load(); } };
