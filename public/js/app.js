@@ -352,6 +352,8 @@ function renderChrome() {
     ? `<button class="me-btn" id="meBtn" aria-label="Your account">${av(S.me, 'sm', false)}<span>${esc(S.me.displayName)}</span></button>`
     : `<button class="btn primary sm" data-act="login">Sign in</button>`;
   renderBadges();
+  // The home page shows no online count (header pill or side panel).
+  document.body.classList.toggle('at-home', path === '/');
   renderSide();
 }
 function renderBadges() {
@@ -387,6 +389,9 @@ function openNotes() {
 function renderSide() {
   const side = $('#side'); if (!side) return;
   const others = S.online.filter((u) => u.id !== S.me?.id).slice(0, 40);
+  if (location.pathname === '/') return renderHomeRivals(side, others);
+  if (side.dataset.mode === 'home') { side.innerHTML = ''; }
+  side.dataset.mode = 'full';
   const list = others.length ? others.map((u) => `<div class="urow"><a href="${ulink(u)}">${av(u, 'sm')}</a><a class="nm" href="${ulink(u)}"><b>${esc(u.displayName)}</b><span>${statusLine(u)}</span></a><button class="icon-btn" style="width:32px;height:32px" data-act="invite" data-user="${esc(u.username)}" title="Challenge ${esc(u.displayName)}" aria-label="Challenge ${esc(u.displayName)}">${ic('sword')}</button></div>`).join('')
     : `<div class="empty-state" style="padding:14px">${S.me ? 'You are the only player online.' : 'Sign in to appear online.'}</div>`;
   const existing = $('#sideOnline', side);
@@ -394,6 +399,20 @@ function renderSide() {
   side.innerHTML = `<section class="panel"><div class="panel-h"><h3><i class="dot pulse"></i> Online now · <span id="sideOnlineN">${S.online.length}</span></h3><a class="link" href="/players">All</a></div><div class="online-list" id="sideOnline">${list}</div></section>
     <section class="panel" style="margin-top:14px"><div class="panel-h"><h3>🤖 AI rivals · ready to play</h3><a class="link" href="/players?tab=ai">All</a></div><div class="online-list" id="sideRivals"></div><p class="ai-note">Computer players. A new line-up every 15 minutes.</p></section>`;
   renderSideRivals();
+}
+// Home: one Rivals panel and no count. People online come first, with a
+// Challenge button; computer rivals follow, each marked 🤖.
+const botMark = '<span class="bot-mark" title="Computer rival" aria-label="Computer rival">🤖</span>';
+function renderHomeRivals(side, others) {
+  side.dataset.mode = 'home';
+  const people = others.map((u) => `<div class="urow"><a href="${ulink(u)}">${av(u, 'sm')}</a><a class="nm" href="${ulink(u)}"><b>${esc(u.displayName)}</b><span>${statusLine(u)}</span></a><button class="btn sm primary" data-act="invite" data-user="${esc(u.username)}" aria-label="Challenge ${esc(u.displayName)}">${ic('sword')} Invite</button></div>`).join('');
+  const bots = rivalsReady().filter((r) => S.gmap[RIVAL_MODES[r.mode].game]).slice(0, Math.max(3, 7 - others.length)).map((r) => {
+    const m = RIVAL_MODES[r.mode];
+    return `<div class="urow ai">${av(r, 'sm', false)}<div class="nm"><b>${esc(r.displayName)} ${botMark}</b><span>${m.icon} Ready for ${esc(m.label)} · ${esc(r.tier.name)}</span></div><a class="btn sm primary" href="${rivalLink(r)}" aria-label="Play ${esc(r.displayName)}, a computer rival, at ${esc(m.label)}">${ic('play')} Play</a></div>`;
+  }).join('');
+  side.innerHTML = `<section class="panel"><div class="panel-h"><h3>⚔️ Rivals · ready to play</h3><a class="link" href="/players">All</a></div><div class="online-list">${people}${bots}</div><p class="ai-note">${botMark} computer rival · new line-up every 15 minutes</p></section>`;
+  clearTimeout(rivalSlotT);
+  rivalSlotT = setTimeout(() => renderSide(), msToNextSlot() + 500);
 }
 let rivalSlotT = 0;
 function renderSideRivals() {
@@ -470,10 +489,10 @@ document.addEventListener('click', (e) => {
 });
 
 // ------------------------------------------------------------------ pages
-function gameCard(g) {
+function gameCard(g, live = true) {
   return `<article class="gcard" style="--ac:${g.accent}">
     <a class="cover" href="/play/${g.id}" aria-label="Play ${esc(g.name)}"><img src="${g.cover}" alt="" loading="lazy">
-      <span class="live"><i class="dot ${g.playingNow ? 'pulse' : 'offline'}"></i>${g.playingNow} playing</span>${g.multiplayer ? '<span class="mp">MULTIPLAYER</span>' : ''}
+      ${live ? `<span class="live"><i class="dot ${g.playingNow ? 'pulse' : 'offline'}"></i>${g.playingNow} playing</span>` : ''}${g.multiplayer ? '<span class="mp">MULTIPLAYER</span>' : ''}
       <span class="play-ov"><span>${ic('play')}</span></span></a>
     <div class="body"><h3>${esc(g.name)}<small>${esc(g.genre)}</small></h3><p>${esc(g.tagline)}</p>
       <div class="chips">${g.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>
@@ -524,7 +543,7 @@ async function pageHome(main, stale) {
     <section class="sec"><div class="sec-h"><div><h2>Hall of fame</h2><p>Most points scored across all games.</p></div></div>
       <div class="spots">${spotCard(hl.playerOfDay, 'day')}${spotCard(hl.playerOfMonth, 'month')}</div></section>
     <section class="sec"><div class="sec-h"><div><h2>Games</h2><p>Play instantly in your browser, on desktop or mobile.</p></div><a class="link" href="/games">See all</a></div>
-      <div class="games">${games.map(gameCard).join('')}</div></section>`;
+      <div class="games">${games.map((g) => gameCard(g, false)).join('')}</div></section>`;
   // hero carousel
   let idx = 0;
   const show = (i) => {
@@ -533,7 +552,7 @@ async function pageHome(main, stale) {
     $$('[data-slide]', main).forEach((s, k) => s.classList.toggle('on', k === idx));
     const champ = hl.champions[g.id];
     $('#heroBody').style.setProperty('--hero-c', g.accent);
-    $('#heroBody').innerHTML = `<span class="eyebrow">${ic('fire')} ${esc(g.genre)} · ${g.playingNow} playing now</span><h1>${esc(g.name)}<small>${esc(g.subtitle.toUpperCase())}</small></h1><p>${esc(g.tagline)}${champ ? ` Record: <b>${fmt(champ.score)}</b> by ${esc(champ.user.displayName)}.` : ''}</p>
+    $('#heroBody').innerHTML = `<span class="eyebrow">${ic('fire')} ${esc(g.genre)}</span><h1>${esc(g.name)}<small>${esc(g.subtitle.toUpperCase())}</small></h1><p>${esc(g.tagline)}${champ ? ` Record: <b>${fmt(champ.score)}</b> by ${esc(champ.user.displayName)}.` : ''}</p>
       <div class="row"><a class="btn primary lg" href="/play/${g.id}">${ic('play')} Play now</a>${g.multiplayer ? `<button class="btn lg" data-act="invite" data-game="${g.id}">${ic('sword')} Challenge a friend</button>` : ''}</div>`;
   };
   show(0);
@@ -545,7 +564,7 @@ async function pageHome(main, stale) {
 
 async function pageGames(main, stale) {
   const games = await loadGames(); if (stale()) return;
-  main.innerHTML = `<div class="page-h"><h1>Game library</h1><p>${games.length} games · free to play · no download needed</p></div><div class="games">${games.map(gameCard).join('')}</div>`;
+  main.innerHTML = `<div class="page-h"><h1>Game library</h1><p>${games.length} games · free to play · no download needed</p></div><div class="games">${games.map((g) => gameCard(g)).join('')}</div>`;
 }
 
 async function pageLeaderboard(main, stale) {

@@ -538,3 +538,6 @@ html.pfs-lock .score-pop { z-index: 330; }
 .pcard.ai { border-color: rgba(79, 216, 255, 0.25); }
 .pcard.ai .acts { gap: 6px; margin-top: 4px; }
 .pcard.ai .acts .btn { padding: 6px 10px; font-size: 12px; gap: 4px; white-space: nowrap; }
+.at-home .online-pill { display: none; }
+.bot-mark { font-size: 12px; margin-left: 3px; vertical-align: 1px; }
+.urow .nm b .bot-mark { display: inline; font-size: 12px; color: inherit; overflow: visible; }
