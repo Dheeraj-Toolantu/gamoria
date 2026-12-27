@@ -9,11 +9,14 @@ import { ROSTER, byId, ARENAS, DIFFICULTY, STORY, ACHIEVEMENTS } from './data.js
 import { Arena } from './arena.js';
 import { FX } from './fx.js';
 import { AudioEngine } from './audio.js';
+import { ControlsUI } from './controls_ui.js';
+import { keyText } from './keys.js';
 import { Input } from './input.js';
 import { AI, dummyInput } from './ai.js';
 import { Match, Fighter, VICTORY_NAMES } from './combat.js';
 import { RIM } from './model.js';
 import { Net, unpackInput, EMOJI } from './net.js';
+import { BattleRoyale } from './br_ui.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -74,7 +77,7 @@ function exitFullscreen() { if (inGamoria) { window.parent.postMessage({ gamoria
 
 // ------------------------------------------------------------------ save data
 const SAVE_KEY = 'yoddha.save.v1';
-const DEFAULT_SAVE = () => ({ xp: 0, mastery: {}, ach: {}, story: { done: false, best: 0 }, stats: { wins: 0, matches: 0, parries: 0 }, settings: { music: 0.6, sfx: 0.85, quality: 'auto', shake: true, touch: 'auto', opacity: 0.85, size: 1, time: 60, rounds: 2 } });
+const DEFAULT_SAVE = () => ({ xp: 0, mastery: {}, ach: {}, story: { done: false, best: 0 }, stats: { wins: 0, matches: 0, parries: 0 }, settings: { music: 0.6, sfx: 0.85, quality: 'auto', shake: true, touch: 'auto', opacity: 0.85, size: 1, time: 60, rounds: 2, adaptive: true, brDay: true, fps: 'auto' } });
 function loadSave() {
   try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); if (s) { const d = DEFAULT_SAVE(); return { ...d, ...s, settings: { ...d.settings, ...s.settings }, stats: { ...d.stats, ...s.stats }, story: { ...d.story, ...s.story } }; } } catch (e) {}
   return DEFAULT_SAVE();
@@ -168,11 +171,39 @@ class Game {
   quality() {
     let q = this.save.settings.quality;
     if (q === 'auto') q = isTouch || Math.min(screen.width, screen.height) < 700 ? 'medium' : 'high';
-    return {
+    const P = {
       low: { pr: 1, shadows: 0, bloom: false, grade: false, detail: 0 },
       medium: { pr: Math.min(devicePixelRatio, 1.5), shadows: 1024, bloom: true, grade: true, detail: 1 },
       high: { pr: Math.min(devicePixelRatio, 2), shadows: 2048, bloom: true, grade: true, detail: 2 },
-    }[q];
+      ultra: { pr: Math.min(devicePixelRatio, 2.5), shadows: 4096, bloom: true, grade: true, detail: 2, ultra: true },
+    }[q] || { pr: 1, shadows: 0, bloom: false, grade: false, detail: 0 };
+    // Phones and tablets, at any preset: cheaper shadow filtering, shadows redrawn every other
+    // frame and a resolution that eases down sooner (see adaptRes), to keep them cool.
+    if (isTouch) P.mobile = true;
+    return P;
+  }
+  // Adaptive resolution: if frames run slow for a few seconds the render scale steps down (never
+  // below 60% of the preset), and climbs back when there is headroom. Settings stay as chosen.
+  adaptRes(dt) {
+    if (this.save.settings.adaptive === false || !this.q) return;
+    const A = (this.adapt ||= { acc: 0, n: 0, k: 1 }); A.acc += dt; A.n++;
+    if (A.acc < 2.5) return;
+    const ms = (A.acc / A.n) * 1000; A.acc = 0; A.n = 0;
+    let k = A.k;
+    if (this.q.mobile) {
+      // Phones: hold the frame rate cap. A phone that can't keep up is working flat out (and
+      // heating), so ease the render scale down sooner, to 70% at most, and back up with headroom.
+      const target = 1000 / (this.fpsCap() || 60);
+      if (ms > target * 1.3 && k > 0.7) k = Math.max(0.7, k - 0.1);
+      else if (ms < target * 1.12 && k < 1) k = Math.min(1, k + 0.1);
+    }
+    // desktop: only when it is really struggling (under ~24 fps), and never softer than 80%: a
+    // blurry picture is worse than a few dropped frames
+    else if (ms > 42 && k > 0.8) k = Math.max(0.8, k - 0.1);
+    else if (ms < 22 && k < 1) k = Math.min(1, k + 0.1);
+    if (k === A.k) return;
+    A.k = k; const pr = Math.max(this.q.mobile ? 0.75 : 1, this.q.pr * k);
+    this.renderer.setPixelRatio(pr); this.composer.setPixelRatio(pr); this.composer.setSize(innerWidth, innerHeight);
   }
   initRenderer() {
     const canvas = $('#gl');
@@ -193,6 +224,9 @@ class Game {
     this.renderer.setPixelRatio(q.pr);
     this.renderer.setSize(innerWidth, innerHeight, false);
     this.renderer.shadowMap.enabled = q.shadows > 0;
+    // phones: plain PCF filtering, and the shadow map is redrawn every other frame (see loop)
+    this.renderer.shadowMap.type = q.mobile ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap; this.renderer.shadowMap.needsUpdate = true;
+    this.renderer.shadowMap.autoUpdate = !q.mobile;
     if (this.composer) this.composer.dispose?.();
     const rt = new THREE.WebGLRenderTarget(innerWidth * q.pr, innerHeight * q.pr, { type: THREE.HalfFloatType, samples: q.pr < 1.5 ? 4 : 2 });
     this.composer = new EffectComposer(this.renderer, rt);
@@ -204,9 +238,9 @@ class Game {
   }
   // Per-arena colour grade (see GRADE): contrast curve, split toning, vignette, grain.
   applyGrade() {
-    const g = this.arena?.grade || {};
+    const stage = this.arena || this.brStage, g = stage?.grade || {};
     this.renderer.toneMappingExposure = g.exposure ?? 1.15;
-    const rim = this.arena?.rim || {}; RIM.rimColor.value.set(rim.color ?? 0xbfd4ff); RIM.rimStrength.value = rim.strength ?? 0.2;
+    const rim = stage?.rim || {}; RIM.rimColor.value.set(rim.color ?? 0xbfd4ff); RIM.rimStrength.value = rim.strength ?? 0.2;
     if (!this.grade) return;
     const u = this.grade.uniforms;
     u.contrast.value = g.contrast ?? 1.1; u.sat.value = g.sat ?? 1.06;
@@ -313,8 +347,9 @@ class Game {
     // Settings fields
     const S = this.save.settings;
     const bind = (id, key, num) => { const el = $(id); const v = S[key]; if (el.type === 'checkbox') el.checked = !!v; else el.value = v; el.oninput = el.onchange = () => { S[key] = el.type === 'checkbox' ? el.checked : num ? +el.value : el.value; this.persist(); this.applySettings(key === 'quality'); }; };
-    bind('#sMusic', 'music', 1); bind('#sSfx', 'sfx', 1); bind('#sQuality', 'quality'); bind('#sShake', 'shake'); bind('#sTouch', 'touch');
+    bind('#sMusic', 'music', 1); bind('#sSfx', 'sfx', 1); bind('#sQuality', 'quality'); bind('#sShake', 'shake'); bind('#sTouch', 'touch'); bind('#sAdaptive', 'adaptive'); bind('#sFps', 'fps'); bind('#sBrDay', 'brDay'); bind('#sAimT', 'aimToggle');
     bind('#sOpacity', 'opacity', 1); bind('#sSize', 'size', 1); bind('#sTime', 'time', 1); bind('#sRounds', 'rounds', 1);
+    this.controls = new ControlsUI(this);
     $('#sReset').onclick = () => this.confirm('Reset all progress?', 'Your level, mastery, unlocked colours and achievements will be cleared. Settings are kept.', () => { const s = this.save.settings; this.save = DEFAULT_SAVE(); this.save.settings = s; this.persist(); this.refreshProfile(); });
     this.checkRotate();
   }
@@ -328,7 +363,7 @@ class Game {
     const S = this.save.settings;
     this.audio.setVolumes(S.music, S.sfx);
     document.documentElement.style.setProperty('--op', S.opacity);
-    document.documentElement.style.setProperty('--bs', S.size);
+    document.documentElement.style.setProperty('--bs', S.size); this.controls?.applyLayout();
     if (rebuild) {
       this.setupComposer();
       if (this.arena) { const id = this.arena.id; this.arena.dispose(); this.arena = new Arena(this.scene, id, this.q, this.audio); }
@@ -339,7 +374,8 @@ class Game {
     const t = this.save.settings.touch;
     const want = this.screen === 'hud' && (t === 'on' || (t === 'auto' && isTouch));
     $('#touch').classList.toggle('show', want);
-    if (!want) this.input.releaseTouch?.();
+    if (!want && !this.br) this.input.releaseTouch?.();
+    this.brc?.touchVis();
   }
   openSettings() { this.overlay('settings'); }
 
@@ -409,6 +445,7 @@ class Game {
     $('#pLvl').textContent = li.level; $('#pXp').style.width = (li.cur / li.need * 100) + '%';
   }
   menuGo(go) {
+    if (go === 'br') { this.brc ||= new BattleRoyale(this); return this.brc.open(); }
     if (go === 'online') return this.net.open();
     if (go === 'settings') return this.openSettings();
     if (go === 'legends') return this.showLegends();
@@ -527,7 +564,7 @@ class Game {
     this.match.radius = this.arena.radius;
     this.show('hud');
     $('#n0').textContent = cfg.p1.def.name; $('#n1').textContent = cfg.p2.opts?.boss ? cfg.p2.def.name + ' Unbound' : cfg.p2.def.name;
-    $('#t0').textContent = cfg.mode === 'versus' ? 'P1' : 'YOU'; $('#t1').textContent = cfg.mode === 'versus' ? 'P2' : cfg.p2.ctrl.type === 'ai' ? 'CPU' : 'P2';
+    $('#t0').textContent = cfg.mode === 'versus' ? 'P1' : 'YOU'; $('#t1').textContent = cfg.mode === 'versus' ? 'P2' : cfg.p2.ctrl.type === 'ai' ? (window.__gamoriaRival || 'CPU') : 'P2';
     if (cfg.online) {
       const L = this.net.localIdx;
       $('#n0').textContent = cfg[L ? 'p2' : 'p1'].def.name; $('#n1').textContent = cfg[L ? 'p1' : 'p2'].def.name;
@@ -590,7 +627,10 @@ class Game {
   // Android Back button: returns true when the game handled it.
   androidBack() {
     if ($('#results.show') || $('#confirm.show')) return true;
+    if (this.controls?.layer) { this.controls.closeLayout(); return true; }
+    if ($('#keys').classList.contains('show')) { this.controls.stop(); this.overlay('keys', false); return true; }
     for (const id of ['moves', 'settings', 'legends']) if ($('#' + id).classList.contains('show')) { this.overlay(id, false); if (id === 'settings') this.applySettings(true); return true; }
+    if (this.brc?.back()) return true;
     if (this.match) { this.togglePause(!$('#pause').classList.contains('show')); return true; }
     if (this.screen === 'online') { this.net.leave(true); this.toMenu(); return true; }
     if (this.screen && this.screen !== 'menu' && this.screen !== 'title') { this.toMenu(); return true; }
@@ -778,7 +818,7 @@ class Game {
     const hero = byId(pick.id);
     this.startMatch({ mode: 'tutorial', arena: 'temple', noKO: true, noTimer: true, infinite: false, rounds: 99, p1: { def: hero, skin: pick.skin, ctrl: { type: 'human', player: 0 } }, p2: { def: byId(hero.id === 'vajra' ? 'suryaveer' : 'vajra'), skin: 1, ctrl: { type: 'dummy', mode: 'stand' } } });
     const k = isTouch;
-    const K = (key, btn) => `<kbd>${k ? btn : key}</kbd>`;
+    const K = (key, btn) => `<kbd>${k ? btn : esc(keyText(key))}</kbd>`;
     this.tut = {
       i: 0, n: 0, steps: [
         { t: `Move with ${K('A / D', 'the left stick')}. Walk up to the dummy.`, need: 1, check: (m) => Math.hypot(m.fighters[0].pos.x - m.fighters[1].pos.x, m.fighters[0].pos.z - m.fighters[1].pos.z) < 1.8 },
@@ -835,7 +875,7 @@ class Game {
   // ---------------------------------------------------------------- legends + moves
   showMoves(def) {
     if (!def) return;
-    const k = (key, btn) => isTouch ? btn : key;
+    const k = (key, btn) => isTouch ? btn : keyText(key);
     const m = def.moves;
     const lightN = m.L4 ? 4 : 3;
     const rows = [
@@ -898,10 +938,28 @@ class Game {
   }
 
   // ---------------------------------------------------------------- loop
+  // Frame rate cap. Phones with 90 or 120 Hz screens would otherwise draw twice as often as
+  // needed and heat up; menus never need more than 30 frames a second.
+  fpsCap() {
+    const f = this.save.settings.fps || 'auto';
+    const cap = f === 'max' ? 0 : f === '30' ? 30 : f === '60' ? 60 : isTouch ? 60 : 0;
+    const menu = !this.br && !this.match;
+    return menu ? Math.min(cap || 30, 30) : cap;
+  }
   loop(t) {
     requestAnimationFrame((tt) => this.loop(tt));
+    const cap = this.fpsCap();
+    if (cap && t - this.last < 1000 / cap - 2.5) return; // too soon: skip this screen refresh
     const dt = Math.min(0.05, (t - this.last) / 1000); this.last = t;
+    if (this.q?.mobile && this.renderer.shadowMap.enabled) this.renderer.shadowMap.needsUpdate = ((this.frameN = (this.frameN || 0) + 1) & 1) === 1;
     if (this.slowT > 0) { this.slowT -= dt; if (this.slowT <= 0) this.timeScale = 1; }
+    if (this.br) { // Rann Bhoomi battle royale owns the frame
+      this.br.frame(dt);
+      if (this.grade) this.grade.uniforms.uT.value = t / 1000;
+      this.composer.render();
+      this.adaptRes(dt);
+      return;
+    }
     const ts = this.paused ? 0 : this.timeScale;
     const sdt = dt * ts;
     if (this.match && this.match.cfg.online) {

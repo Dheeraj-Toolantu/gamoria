@@ -245,6 +245,14 @@ function buildWeapon(type, M, side) {
     const tassel = mesh(h, geo('tassel', () => new THREE.ConeGeometry(0.05, 0.16, 8, 1, true)), M.glow, [0, 1.24, 0], [Math.PI, 0, 0]);
     tassel.castShadow = false;
     h.add(tip); tip.position.set(0, 1.7, 0); h.add(base); base.position.set(0, 1.1, 0);
+  } else if (type === 'staff') {
+    // Warrior staff (battle royale): long bamboo shaft with gold-banded ends.
+    const h = new THREE.Group(); g.add(h);
+    h.rotation.x = -0.5 * Math.PI;
+    mesh(h, geo('staffShaft', () => new THREE.CylinderGeometry(0.024, 0.024, 1.9, 8)), M.wood, [0, 0.25, 0]);
+    for (const y of [-0.68, 1.18]) mesh(h, geo('staffCap', () => new THREE.CylinderGeometry(0.034, 0.034, 0.12, 8)), M.gold, [0, y, 0]);
+    mesh(h, geo('staffBand', () => new THREE.TorusGeometry(0.03, 0.008, 6, 12)), M.glow, [0, 1.05, 0], [Math.PI / 2, 0, 0]).castShadow = false;
+    h.add(tip); tip.position.set(0, 1.2, 0); h.add(base); base.position.set(0, 0.7, 0);
   } else if (type === 'bow') {
     // Recurve composite bow: tapered wood limbs with gold tips, a glowing inlay, a leather
     // grip with gold bands, and a string that bends back to the nock when drawn.

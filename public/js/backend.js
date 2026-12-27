@@ -376,7 +376,7 @@ async function follow(username, on) {
 }
 
 // ------------------------------------------------------------------ live features on Firestore
-// Everything live (who is online, lobby chat, private messages, invites and
+// Everything live (who is online, private messages, invites and
 // matches) uses Firestore documents with live listeners (onSnapshot), so the
 // site needs no other Firebase service. Presence is a heartbeat: each open
 // tab rewrites its presence document every HEARTBEAT_MS, and a player counts
@@ -387,15 +387,9 @@ const EST = { serverTimestamps: 'estimate' };
 const atOf = (d) => ms(d.get('at', EST));
 
 // ---- chat
-let lobby = null; // history, then kept up to date
-const lobbyMsg = (d) => { const v = d.data(EST); return { id: d.id, body: v.body, at: ms(v.at), toId: null, from: pub(v.uid, v.u) }; };
 const convId = (a, b) => (a < b ? `${a}_${b}` : `${b}_${a}`);
 const dmCol = (uid) => F.collection(db, 'dms', convId(me.uid, uid), 'msgs');
 const inboxDoc = (owner, other) => F.doc(db, 'users', owner, 'inbox', other);
-async function lobbyHistory() {
-  await lobbyReady;
-  return { messages: lobby.slice(-60) };
-}
 let inbox = {};
 async function conversations() {
   if (!me) fail('Please sign in first.', 401);
@@ -405,13 +399,19 @@ async function conversations() {
   return { conversations: rows };
 }
 const clearUnread = (uid) => { if (me && inbox[uid]?.unread) F.updateDoc(inboxDoc(me.uid, uid), { unread: 0 }).catch(() => {}); };
+// Private messages are only between players where one follows the other.
+async function connected(uid) {
+  if ((await myFollowing()).has(uid)) return true;
+  return (await F.getDoc(F.doc(db, 'users', uid, 'following', me.uid))).exists();
+}
 async function dmHistory(username) {
   if (!me) fail('Please sign in first.', 401);
   const { uid, p } = await profileOf(username);
+  const [ok, followsYou] = await Promise.all([myFollowing().then((m) => m.has(uid)), F.getDoc(F.doc(db, 'users', uid, 'following', me.uid)).then((d) => d.exists())]);
   const s = await F.getDocs(F.query(dmCol(uid), F.orderBy('at', 'desc'), F.limit(100)));
   const msgs = s.docs.reverse().map((d) => { const v = d.data(EST); return { id: d.id, body: v.body, at: ms(v.at), from: v.uid === me.uid ? pub(me.uid, me) : pub(uid, p) }; });
   clearUnread(uid);
-  return { user: pub(uid, p), messages: msgs };
+  return { user: { ...pub(uid, p), isFollowing: ok, followsYou }, messages: msgs, canMessage: ok || followsYou };
 }
 async function markRead(username) {
   const uid = await uidOf(username);
@@ -441,19 +441,11 @@ export function watchDM(username, cb) {
 }
 
 // A message also stamps rate/{uid}; the rules only accept one every 0.7 s.
-async function sendLobby(body) {
-  if (!me) return { error: 'Sign in to chat.' };
-  body = clean(body, 500); if (!body) return { ok: true };
-  const b = F.writeBatch(db);
-  b.set(F.doc(F.collection(db, 'lobby')), { uid: me.uid, body, at: F.serverTimestamp(), u: snap(me) });
-  b.set(F.doc(db, 'rate', me.uid), { at: F.serverTimestamp() });
-  try { await b.commit(); } catch (e) { return { error: 'Slow down a little.' }; }
-  return { ok: true };
-}
 async function sendDM({ to, body }) {
   if (!me) return { error: 'Sign in to chat.' };
   const uid = await uidOf(to); if (!uid) return { error: 'No player with that name.' };
   if (uid === me.uid) return { error: 'Pick another player.' };
+  if (!(await connected(uid))) return { error: 'You can message players you follow or who follow you.' };
   body = clean(body, 1000); if (!body) return { ok: true };
   const o = (await F.getDoc(F.doc(db, 'users', uid))).data();
   const b = F.writeBatch(db);
@@ -469,7 +461,7 @@ async function sendDM({ to, body }) {
 const listeners = new Map();
 const emitLocal = (ev, data) => { for (const fn of listeners.get(ev) || []) try { fn(data); } catch (e) { console.error(e); } };
 let userOffs = [], globalStarted = false, myGame = null;
-let lobbyReady, resolveLobby, inboxReady = Promise.resolve(), resolveInbox;
+let inboxReady = Promise.resolve(), resolveInbox;
 let statsT = null;
 const announce = () => { clearTimeout(statsT); statsT = setTimeout(() => { emitLocal('stats', siteStats()); emitLocal('presence', { users: Object.entries(onlineMap).map(([uid, o]) => pub(uid, o.u)), visitors: visitorCount }); }, 150); };
 
@@ -530,7 +522,6 @@ function watchPresence() {
 
 function startGlobal() {
   if (globalStarted) return; globalStarted = true;
-  lobbyReady = new Promise((r) => { resolveLobby = r; });
   watchPresence();
   F.onSnapshot(F.doc(db, 'meta', 'stats'), (s) => { statsCache = s.data() || {}; announce(); });
   let dayKey = null, dayOff = null;
@@ -542,14 +533,6 @@ function startGlobal() {
     if (firstScores) { firstScores = false; return; }
     for (const ch of s.docChanges()) if (ch.type === 'added' && !ch.doc.metadata.hasPendingWrites) emitLocal('activity', activityItem(ch.doc));
   });
-  // Lobby chat: the latest 60 messages, then each new one.
-  let firstLobby = true;
-  F.onSnapshot(F.query(F.collection(db, 'lobby'), F.orderBy('at', 'desc'), F.limit(60)), (s) => {
-    if (firstLobby) { firstLobby = false; lobby = s.docs.slice().reverse().map(lobbyMsg); resolveLobby(); return; }
-    const added = s.docChanges().filter((ch) => ch.type === 'added').map((ch) => lobbyMsg(ch.doc)).sort((a, b) => a.at - b.at);
-    for (const m of added) { lobby.push(m); emitLocal('chat:lobby', m); }
-    if (lobby.length > 200) lobby = lobby.slice(-100);
-  }, () => { lobby = lobby || []; resolveLobby(); });
   setPresence(); emitLocal('connect');
   addEventListener('pagehide', () => { if (match && me) leaveMatchDoc(match.id); dropPresence(); });
   addEventListener('pageshow', (e) => { if (e.persisted) setPresence(); });
@@ -651,7 +634,6 @@ function endMatchWatch() { matchOffs.forEach((f) => f()); matchOffs = []; clearT
 async function handleEmit(ev, data = {}, ack = () => {}) {
   try {
     if (ev === 'status') { myGame = data.game || null; if (me) beat(); return; }
-    if (ev === 'chat:lobby') return ack(await sendLobby(data));
     if (ev === 'chat:dm') return ack(await sendDM(data));
     if (ev === 'invite:send') {
       if (!me) return ack({ error: 'Sign in to invite players.' });
@@ -732,7 +714,6 @@ export async function api(path, opts = {}) {
   if ((m = p.match(/^\/users\/([^/]+)\/(followers|following)$/))) return followList(decodeURIComponent(m[1]), m[2]);
   if ((m = p.match(/^\/users\/([^/]+)\/follow$/))) return follow(decodeURIComponent(m[1]), method !== 'DELETE');
   if ((m = p.match(/^\/users\/([^/]+)$/))) return getUser(decodeURIComponent(m[1]));
-  if (p === '/chat/lobby') return lobbyHistory();
   if (p === '/chat/conversations') return conversations();
   if (p === '/chat/unread') return unread();
   if ((m = p.match(/^\/chat\/dm\/([^/]+)\/read$/))) return markRead(decodeURIComponent(m[1]));

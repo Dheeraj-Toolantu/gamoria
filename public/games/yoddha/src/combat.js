@@ -36,7 +36,7 @@ export class Fighter {
     this.input = blankInput(); this.prev = blankInput(); this.buf = {};
     this.ult = 0; this.wins = 0; this.gait = 0; this.time = Math.random() * 10;
     this.stats = { maxCombo: 0, parries: 0, damageTaken: 0, ultLanded: 0 };
-    if (def.id === 'chhayaketu') {
+    if (def.id === 'chhayaketu' && !opts.noClones) {
       this.clones = [];
       for (let i = 0; i < 4; i++) {
         const c = buildFighterModel(def, skin, { shadow: true, alpha: 0.75 });
@@ -447,6 +447,50 @@ export class Fighter {
     }
     return { tgt: hold, rate: 5 };
   }
+  // A natural run (Rann Bhoomi): the stride length grows with speed, so the feet keep pace with the
+  // ground; the knee of the swinging leg folds high, the trailing foot pushes off, the arms pump
+  // against the legs, the shoulders counter-rotate the hips, the body bounces through flight and
+  // banks into turns. Slow movement blends back to a relaxed walk.
+  runCycle(o, n, dt, speed) {
+    const sc = this.scale || 1, runK = Math.min(1, Math.max(0, (speed - 2.2) / 3.5)), k = Math.min(1, speed / 1.6);
+    const stepLen = (0.62 + 0.55 * runK) * sc;
+    this.gait += dt * Math.PI * Math.max(speed, 0.8) / stepLen;
+    const s = Math.sin(this.gait), c = Math.cos(this.gait);
+    const ph = Math.floor(this.gait / Math.PI);
+    if (ph !== this.stepPh) { this.stepPh = ph; if (k > 0.25) { if (this.g.brStep) this.g.brStep(this, k); else this.g.audio.footstep(this.g.arena?.id, k); } }
+    const f = this.fwd, along = (this.vel.x * f.x + this.vel.z * f.z) / Math.max(0.01, speed), dir = along >= -0.3 ? 1 : -1;
+    const A = (0.42 + 0.42 * runK) * k * dir;
+    o[11 * 3] -= s * A; o[14 * 3] += s * A; // thighs (negative = forward)
+    const kn = (0.12 + 0.95 * runK) * k, base = 0.08 * k;
+    o[12 * 3] += base + Math.max(0, c) ** 1.4 * kn + Math.max(0, -c) * 0.18 * k * (1 - runK);
+    o[15 * 3] += base + Math.max(0, -c) ** 1.4 * kn + Math.max(0, c) * 0.18 * k * (1 - runK);
+    this.toeL = Math.max(0, -s) * 0.45 * runK * k; this.toeR = Math.max(0, s) * 0.45 * runK * k;
+    const arm = (0.28 + 0.5 * runK) * k;
+    o[5 * 3] += s * arm; o[8 * 3] -= s * arm; // arms opposite the legs
+    o[6 * 3] -= (0.15 + 0.25 * Math.max(0, -s)) * runK * k; o[9 * 3] -= (0.15 + 0.25 * Math.max(0, s)) * runK * k;
+    if (runK < 0.5) { o[6 * 3] -= 0.1 * k; o[9 * 3] -= 0.1 * k; }
+    o[0 * 3 + 1] -= s * 0.14 * k; o[2 * 3 + 1] += s * 0.2 * k; o[3 * 3 + 1] -= s * 0.06 * k; // hips/shoulders counter-rotate, head steady
+    o[0 * 3 + 2] += s * 0.05 * k; // pelvis drops on the swing side
+    o[n] += runK > 0.3 ? (Math.abs(s) * 0.075 - 0.035) * runK : Math.abs(c) * 0.035 * k;
+    // bank into turns
+    const yr = this.lastYaw == null ? 0 : Math.atan2(Math.sin(this.yaw - this.lastYaw), Math.cos(this.yaw - this.lastYaw)) / Math.max(dt, 1e-3);
+    this.lastYaw = this.yaw;
+    const want = THREE.MathUtils.clamp(-yr * speed * 0.022, -0.22, 0.22);
+    this.lean = (this.lean || 0) + (want - (this.lean || 0)) * Math.min(1, dt * 8);
+    o[n + 3] += this.lean;
+  }
+  // Riding: pedalling legs on a cycle, hands on the bars, a lean into turns.
+  rideCycle(o, n, dt, speed) {
+    if (this.pedal) {
+      this.gait += dt * speed * 1.6; const s = Math.sin(this.gait), c = Math.cos(this.gait);
+      o[11 * 3] += s * 0.32; o[12 * 3] += c * 0.32 + 0.05; o[14 * 3] -= s * 0.32; o[15 * 3] -= c * 0.32 - 0.05;
+    }
+    const yr = this.lastYaw == null ? 0 : Math.atan2(Math.sin(this.yaw - this.lastYaw), Math.cos(this.yaw - this.lastYaw)) / Math.max(dt, 1e-3);
+    this.lastYaw = this.yaw;
+    const want = this.ridePose === 'rideCar' ? 0 : THREE.MathUtils.clamp(-yr * speed * 0.03, -0.35, 0.35);
+    this.lean = (this.lean || 0) + (want - (this.lean || 0)) * Math.min(1, dt * 6);
+    o[n + 3] += this.lean;
+  }
   animate(dt, opp) {
     this.time += dt;
     if (this.state !== 'victory') this.vic = null;
@@ -474,6 +518,8 @@ export class Fighter {
       case 'land': tgt = P.land; rate = 30; break;
       case 'victory': ({ tgt, rate } = this.victoryPose(dt)); break;
       case 'outro': tgt = P.salute; rate = 5; break;
+      case 'ride': tgt = P[this.ridePose] || P.rideMoped; rate = 12; break;
+      case 'walk': if (this.runStyle) { const sp = Math.hypot(this.vel.x, this.vel.z); if (sp > 2.4) { tgt = P.run; rate = 8; } } break;
     }
     blend(this.cur, tgt, 1 - Math.exp(-rate * dt));
     const o = this.tmp; o.set(this.cur);
@@ -482,11 +528,13 @@ export class Fighter {
     const br = Math.sin(this.time * 2.2);
     o[2 * 3] += br * 0.025; o[n] += br * 0.008;
     const speed = Math.hypot(this.vel.x, this.vel.z);
-    if (st === 'walk' && this.onGround) {
+    if (st === 'walk' && this.onGround && this.runStyle) this.runCycle(o, n, dt, speed);
+    else if (st === 'ride') this.rideCycle(o, n, dt, speed);
+    else if (st === 'walk' && this.onGround) {
       this.gait += dt * (5 + speed * 2.2);
       const s = Math.sin(this.gait), k = Math.min(1, speed / 2.5);
       const ph = Math.floor(this.gait / Math.PI);
-      if (ph !== this.stepPh) { this.stepPh = ph; if (k > 0.25) this.g.audio.footstep(this.g.arena?.id, k); }
+      if (ph !== this.stepPh) { this.stepPh = ph; if (k > 0.25) { if (this.g.brStep) this.g.brStep(this, k); else this.g.audio.footstep(this.g.arena?.id, k); } }
       // Walking legs (thL=11, knL=12, thR=14, knR=15)
       const f = this.fwd; const along = (this.vel.x * f.x + this.vel.z * f.z) / Math.max(0.01, speed);
       const dir = along >= -0.3 ? 1 : -1;
@@ -495,10 +543,12 @@ export class Fighter {
       o[n] += Math.abs(Math.cos(this.gait)) * 0.04 * k;
       if (Math.abs(along) < 0.5) { o[11 * 3 + 2] += s * 0.25 * k; o[14 * 3 + 2] += s * 0.25 * k; }
     }
-    // Keep feet flat when standing
+    // Keep feet flat when standing (a runner's trailing foot pushes off from the toes)
     if (this.onGround && st !== 'down' && st !== 'ko' && st !== 'juggle') {
       o[13 * 3] = -(o[11 * 3] + o[12 * 3]); o[16 * 3] = -(o[14 * 3] + o[15 * 3]);
+      if (this.toeL) { o[13 * 3] += this.toeL; o[16 * 3] += this.toeR; this.toeL = this.toeR = 0; }
     }
+    if (this.runStyle && st !== 'walk' && st !== 'ride') this.lean += (0 - this.lean) * Math.min(1, dt * 6);
     if (this.vic) o[n] += this.vic.lift || 0;
     const J = this.model.joints;
     for (let i = 0; i < J.length; i++) J[i].rotation.set(o[i * 3], o[i * 3 + 1], o[i * 3 + 2]);

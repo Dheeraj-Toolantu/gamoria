@@ -72,6 +72,14 @@ const P = {
   vic_suryaveer: { y: -0.02, j: { hips: [0, 0, 0], spine: [-4, 0, 0], chest: [-12, -10, 0], head: [-28, -10, 0], shL: [-168, 0, 8], elL: [-12, 0, 0], shR: [-18, 0, -18], elR: [-78, 0, 0], thL: [-6, 0, 10], knL: [8, 0, 0], thR: [4, 0, -10], knR: [6, 0, 0] } },
   vic_vayurakshak: { y: 0, j: { hips: [0, 0, 0], spine: [-6, 0, 0], chest: [-14, 0, 0], head: [-16, 0, 0], shL: [-12, 0, 86], elL: [-12, 0, 0], shR: [-12, 0, -86], elR: [-12, 0, 0], thL: [-18, 0, 4], knL: [34, 0, 0], thR: [-4, 0, -4], knR: [52, 0, 0] } },
   vic_chhayaketu: { y: -0.04, j: { hips: [0, 14, 0], spine: [0, 0, 0], chest: [-6, 8, 0], head: [14, 18, 6], shL: [-22, -62, 6], elL: [-104, 0, 0], shR: [-26, 62, -6], elR: [-98, 0, 0], thL: [-6, 0, 8], knL: [8, 0, 0], thR: [8, 0, -6], knR: [4, 0, 0] } },
+  // Rann Bhoomi locomotion: an upright, forward-leaning run with pumping arms (the procedural
+  // cycle in Fighter.animate swings the limbs over it), the javelin throw, and riding poses.
+  run: { y: -0.03, pitch: 7, j: { hips: [0, 0, 0], spine: [5, 0, 0], chest: [5, 0, 0], neck: [0, 0, 0], head: [-10, 0, 0], shL: [-8, 0, 9], elL: [-82, 0, 0], haL: [0, 0, 0], shR: [-8, 0, -9], elR: [-82, 0, 0], haR: [0, 0, 0], thL: [0, 0, 3], knL: [10, 0, 0], thR: [0, 0, -3], knR: [10, 0, 0] } },
+  throwR_w: { y: -0.06, z: -0.12, j: { chest: [-14, 48, 0], spine: [-6, 16, 0], head: [0, -40, 0], shR: [-150, 0, -40], elR: [-35, 0, 0], shL: [-80, 0, 15], elL: [-15, 0, 0], thL: [-30, 0, 6], knL: [20, 0, 0], thR: [25, 0, -6], knR: [30, 0, 0] } },
+  throwR: { y: -0.12, z: 0.22, j: { chest: [24, -30, 0], spine: [10, -10, 0], head: [-6, 10, 0], shR: [-70, 0, 6], elR: [-4, 0, 0], shL: [-10, 0, 30], elL: [-70, 0, 0], thL: [-55, 0, 8], knL: [55, 0, 0], thR: [30, 0, -8], knR: [12, 0, 0] } },
+  rideCycle: { y: 0, pitch: 18, j: { hips: [0, 0, 0], spine: [10, 0, 0], chest: [12, 0, 0], head: [-26, 0, 0], shL: [-62, 0, 14], elL: [-22, 0, 0], shR: [-62, 0, -14], elR: [-22, 0, 0], thL: [-62, 0, 4], knL: [72, 0, 0], thR: [-62, 0, -4], knR: [72, 0, 0] } },
+  rideMoped: { y: 0, pitch: 4, j: { hips: [0, 0, 0], spine: [2, 0, 0], chest: [4, 0, 0], head: [-6, 0, 0], shL: [-55, 0, 14], elL: [-28, 0, 0], shR: [-55, 0, -14], elR: [-28, 0, 0], thL: [-78, 0, 8], knL: [84, 0, 0], thR: [-78, 0, -8], knR: [84, 0, 0] } },
+  rideCar: { y: 0, pitch: -8, j: { hips: [0, 0, 0], spine: [-2, 0, 0], chest: [0, 0, 0], head: [6, 0, 0], shL: [-62, 0, 10], elL: [-30, 0, 0], shR: [-62, 0, -10], elR: [-30, 0, 0], thL: [-84, 0, 5], knL: [80, 0, 0], thR: [-84, 0, -5], knR: [80, 0, 0] } },
 };
 
 const MIRROR = { shL: 'shR', shR: 'shL', elL: 'elR', elR: 'elL', haL: 'haR', haR: 'haL', thL: 'thR', thR: 'thL', knL: 'knR', knR: 'knL', ftL: 'ftR', ftR: 'ftL' };

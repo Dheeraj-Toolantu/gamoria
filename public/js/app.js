@@ -1,6 +1,7 @@
 // Gamoria front end: a small single-page app with no build step. Data and
 // realtime events come from Firebase through ./backend.js.
 import { api as backendApi, socket as backendSocket, ready as backendReady, currentUser, watchDM } from './backend.js';
+import { RIVAL_MODES, RIVAL_GAMES, rivalsReady, rivalBoard, rivalScores, rivalLink, rivalById, rivalGameParams, msToNextSlot } from './rivals.js';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -50,8 +51,8 @@ const ic = (n, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none"
 // ------------------------------------------------------------------ state & api
 const S = {
   token: null,
-  me: null, games: [], gmap: {}, stats: null, online: [], visitors: 0, lobby: null,
-  unread: 0, notes: [], seenNotes: 0, invites: new Map(), outgoing: new Map(), match: null,
+  me: null, games: [], gmap: {}, stats: null, online: [], visitors: 0,
+  unread: 0, notes: [], seenNotes: 0, invites: new Map(), outgoing: new Map(), match: null, pending: null,
   cleanup: null, avatars: [], colors: [],
 };
 
@@ -85,6 +86,20 @@ function statusLine(u) {
 }
 const gameName = (id) => S.gmap[id]?.name || id;
 
+// ---- AI rivals (computer players; always badged as AI, see rivals.js)
+const aiBadge = '<span class="ai-badge" title="Computer player">AI</span>';
+const rivalSub = (r) => `${esc(r.tier.name)} · ${esc(r.city)}`;
+function rivalRow(r, { mode = r.mode, score = null, rank = null, badge = true } = {}) {
+  const m = RIVAL_MODES[mode];
+  return `<div class="urow ai">${rank ? `<span class="rk r${rank}">${rank}</span>` : ''}${av(r, 'sm', false)}<div class="nm"><b>${esc(r.displayName)}${badge ? ` ${aiBadge}` : ''}</b><span>${score != null ? rivalSub(r) : `${m.icon} Ready for ${esc(m.label)} · ${esc(r.tier.name)}`}</span></div>${score != null ? `<span class="sc">${compact(score)}<small>pts</small></span>` : `<a class="btn sm primary" href="${rivalLink(r, mode)}" aria-label="Play ${esc(r.displayName)} (AI) at ${esc(m.label)}">${ic('play')} Play</a>`}</div>`;
+}
+function rivalCard(r) {
+  const modes = Object.entries(RIVAL_MODES).filter(([, m]) => S.gmap[m.game]);
+  return `<div class="pcard ai">${av(r, 'lg', false)}<b>${esc(r.displayName)} ${aiBadge}</b><span class="handle">${rivalSub(r)}</span><span class="st-line">${RIVAL_MODES[r.mode].icon} Ready for ${esc(RIVAL_MODES[r.mode].label)}</span>
+    <div class="acts" style="flex-wrap:wrap;justify-content:center">${modes.map(([k, m]) => `<a class="btn sm ${k === r.mode ? 'primary' : ''}" href="${rivalLink(r, k)}">${m.icon} ${esc(m.label)}</a>`).join('')}</div></div>`;
+}
+const RIVAL_NOTE = 'AI rivals are computer players. Play one any time: your score counts like any game against the computer. They never appear on the real leaderboards.';
+
 function toast(text, kind = '', emoji = '', ms = 3800) {
   const el = document.createElement('div');
   el.className = `toast ${kind}`;
@@ -105,7 +120,7 @@ function modal(html, cls = '') {
   return back;
 }
 function closeModal() { $('#modalBack')?.remove(); }
-addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeModal(); closeMenus(); } });
+addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; if ($('#modalBack')) closeModal(); else if (FS.on && !FS.native()) FS.exit(); closeMenus(); });
 
 function needLogin(why) {
   if (S.me) return false;
@@ -121,7 +136,6 @@ function connectSocket() {
   sock.on('stats', (s) => { S.stats = s; $('#onlineCount').textContent = fmt(s.online); updateStatTiles(); });
   sock.on('presence', ({ users, visitors }) => { S.online = users; S.visitors = visitors; renderSide(); onPresence?.(); });
   sock.on('activity', (a) => onActivity?.(a));
-  sock.on('chat:lobby', (m) => { if (S.lobby) S.lobby.push(m); onLobby?.(m); appendMini(m); });
   sock.on('chat:dm', (m) => {
     const mine = m.from.id === S.me?.id;
     if (onDM?.(m)) return;
@@ -136,7 +150,9 @@ function connectSocket() {
   sock.on('invite:update', onInviteUpdate);
   sock.on('match:start', (m) => {
     S.match = m; closeModal();
+    if (S.pending?.game === m.game) { S.outgoing.delete(S.pending.id); S.pending = null; }
     toast(`Match on! You vs <b>${esc(m.opponent.displayName)}</b> in ${esc(gameName(m.game))}`, 'ok', '⚔️');
+    if (onMatchHere?.(m)) return;
     go(`/play/${m.game}?match=${m.id}`);
   });
   sock.on('match:relay', ({ id, data }) => { if (S.match?.id === id) onRelay?.(data); });
@@ -148,7 +164,7 @@ function connectSocket() {
   sock.on('connect', () => { if (curGame) sock.emit('status', { game: curGame }); });
   sock.sync();
 }
-let onPresence, onActivity, onLobby, onDM, onRelay, onMatchEnd, curGame = null;
+let onPresence, onActivity, onDM, onRelay, onMatchEnd, onMatchHere, onPending, curGame = null;
 function setPlaying(g) { curGame = g; sock?.emit('status', { game: g }); }
 
 function addNote(n) { S.notes.unshift({ ...n, at: Date.now() }); S.notes = S.notes.slice(0, 30); renderBadges(); }
@@ -167,9 +183,13 @@ function showInvite(inv) {
   const iv = setInterval(tick, 250); tick();
   const done = () => { clearInterval(iv); S.invites.delete(inv.id); el.classList.add('out'); setTimeout(() => el.remove(), 260); };
   $$('[data-r]', el).forEach((b) => b.onclick = () => {
-    sock.emit('invite:respond', { id: inv.id, accept: b.dataset.r === '1' }, (r) => { if (r?.error) toast(esc(r.error), 'bad'); });
+    const accept = b.dataset.r === '1', wasFull = FS.on;
+    // Accepting opens the game in full screen; it has to start from this tap.
+    if (accept) FS.enter(g?.orientation);
+    sock.emit('invite:respond', { id: inv.id, accept }, (r) => { if (r?.error) { toast(esc(r.error), 'bad'); if (accept && !wasFull && !location.pathname.startsWith('/play/')) FS.exit(); } });
     done();
   });
+  warmGame(g);
   S.invites.set(inv.id, { inv, done });
   $('#toasts').append(el);
   addNote({ kind: 'invite', user: inv.from, text: `${inv.from.displayName} invited you to ${g?.name || inv.game}` });
@@ -180,19 +200,38 @@ function onInviteUpdate({ id, state, by }) {
   const out = S.outgoing.get(id);
   if (!out) return;
   S.outgoing.delete(id); out.el?.remove();
+  if (S.pending?.id === id && state !== 'accepted') { S.pending = null; onPending?.(); }
   if (state === 'declined') toast(`${esc(by.displayName)} declined your challenge.`, 'bad', '🙅');
   if (state === 'expired') toast(`${esc(by?.displayName || 'The player')} didn't answer in time.`, '', '⌛');
 }
+// Sending a challenge opens the game straight away, in full screen (this
+// runs from the tap on "Send"), and waits there, so the match starts the
+// moment the rival accepts, however long they take.
 function sendInvite(username, game) {
   if (needLogin('Sign in to challenge other players.')) return;
+  const g = S.gmap[game];
+  const u = S.online.find((x) => x.username === username) || { username, displayName: username };
+  cancelPending();
+  closeModal();
+  const p = S.pending = { game, user: u, id: null, at: Date.now() };
+  warmGame(g);
+  FS.enter(g?.orientation);
+  go(`/play/${game}`);
   sock.emit('invite:send', { to: username, game }, (r) => {
-    if (r?.error) return toast(esc(r.error), 'bad');
-    closeModal();
-    const u = S.online.find((x) => x.username === username);
-    const el = toast(`Challenge sent to <b>${esc(u?.displayName || username)}</b>. Waiting for an answer… <button class="link" style="margin-left:6px">Cancel</button>`, '', '⚔️', 60e3);
-    $('button', el).onclick = () => { sock.emit('invite:cancel', { id: r.id }); S.outgoing.delete(r.id); el.remove(); };
-    S.outgoing.set(r.id, { el });
+    if (r?.error) {
+      toast(esc(r.error), 'bad');
+      if (S.pending === p) { S.pending = null; onPending?.(); }
+      return;
+    }
+    if (p.cancelled) { sock.emit('invite:cancel', { id: r.id }); return; }
+    p.id = r.id; S.outgoing.set(r.id, {});
+    p.onSent?.();
   });
+}
+function cancelPending() {
+  const p = S.pending; if (!p) return;
+  S.pending = null; p.cancelled = true;
+  if (p.id) { sock.emit('invite:cancel', { id: p.id }); S.outgoing.delete(p.id); }
 }
 function openInvite({ game, username } = {}) {
   if (needLogin('Sign in to challenge other players.')) return;
@@ -201,18 +240,22 @@ function openInvite({ game, username } = {}) {
   const draw = (filter = '') => {
     const others = S.online.filter((u) => u.id !== S.me.id && (!username || u.username === username))
       .filter((u) => !filter || (u.displayName + u.username).toLowerCase().includes(filter.toLowerCase()));
-    return others.length ? others.map((u) => `<div class="urow">${av(u, 'sm')}<div class="nm"><b>${esc(u.displayName)}</b><span>${statusLine(u)}</span></div><button class="btn sm primary" data-invite="${esc(u.username)}">${ic('sword')} Invite</button></div>`).join('')
-      : `<div class="empty-state"><div class="big">🌙</div>${username ? 'This player is offline right now.' : 'No other players are online right now. Share Gamoria with a friend!'}</div>`;
+    const people = others.map((u) => `<div class="urow">${av(u, 'sm')}<div class="nm"><b>${esc(u.displayName)}</b><span>${statusLine(u)}</span></div><button class="btn sm primary" data-invite="${esc(u.username)}">${ic('sword')} Invite</button></div>`).join('');
+    // AI rivals for this game, so there is always someone to play.
+    const rivals = username ? [] : rivalsReady(Date.now(), selGame).filter((r) => !filter || r.displayName.toLowerCase().includes(filter.toLowerCase())).slice(0, 6);
+    const ai = rivals.length ? `<h4 class="pick-h">🤖 AI rivals ready for ${esc(gameName(selGame))}</h4>${rivals.map((r) => rivalRow(r)).join('')}<p class="ai-note">${RIVAL_NOTE}</p>` : '';
+    if (others.length) return people + ai;
+    return `<div class="empty-state" style="padding:14px"><div class="big">🌙</div>${username ? 'This player is offline right now.' : 'No other players are online right now. Share Gamoria with a friend, or play an AI rival.'}</div>${ai}`;
   };
   const m = modal(`<h2>Challenge a player</h2><p class="sub">Pick a game, then invite someone who is online. They get 60 seconds to accept.</p>
     <div class="game-pick">${mpGames.map((g) => `<button data-g="${g.id}" class="${g.id === selGame ? 'on' : ''}"><img src="${g.cover}" alt=""><span>${esc(g.name)}</span></button>`).join('')}</div>
     ${username ? '' : `<div class="search" style="max-width:none;margin-bottom:10px">${ic('search')}<input id="invQ" placeholder="Search online players"></div>`}
     <div class="pick-list" id="invList">${draw()}</div>`, 'wide');
-  $$('[data-g]', m).forEach((b) => b.onclick = () => { selGame = b.dataset.g; $$('[data-g]', m).forEach((x) => x.classList.toggle('on', x === b)); });
+  $$('[data-g]', m).forEach((b) => b.onclick = () => { selGame = b.dataset.g; $$('[data-g]', m).forEach((x) => x.classList.toggle('on', x === b)); $('#invList', m).innerHTML = draw($('#invQ', m)?.value || ''); });
   $('#invQ', m)?.addEventListener('input', (e) => { $('#invList', m).innerHTML = draw(e.target.value); });
   const prevPresence = onPresence;
   onPresence = () => { prevPresence?.(); if (m.isConnected) $('#invList', m).innerHTML = draw($('#invQ', m)?.value || ''); else onPresence = prevPresence; };
-  m.addEventListener('click', (e) => { const b = e.target.closest('[data-invite]'); if (b) sendInvite(b.dataset.invite, selGame); });
+  m.addEventListener('click', (e) => { const b = e.target.closest('[data-invite]'); if (b) sendInvite(b.dataset.invite, selGame); if (e.target.closest('.urow.ai a')) closeModal(); });
 }
 
 // ------------------------------------------------------------------ auth
@@ -309,6 +352,10 @@ function renderChrome() {
     ? `<button class="me-btn" id="meBtn" aria-label="Your account">${av(S.me, 'sm', false)}<span>${esc(S.me.displayName)}</span></button>`
     : `<button class="btn primary sm" data-act="login">Sign in</button>`;
   renderBadges();
+  // The home page shows no online count (header pill or side panel).
+  // Home and Players show no online count (header pill or side panel).
+  // No page shows an online count (header pill or side panel).
+  document.body.classList.toggle('at-home', true);
   renderSide();
 }
 function renderBadges() {
@@ -344,24 +391,40 @@ function openNotes() {
 function renderSide() {
   const side = $('#side'); if (!side) return;
   const others = S.online.filter((u) => u.id !== S.me?.id).slice(0, 40);
+  return renderHomeRivals(side, others);
+  if (side.dataset.mode === 'home') { side.innerHTML = ''; }
+  side.dataset.mode = 'full';
   const list = others.length ? others.map((u) => `<div class="urow"><a href="${ulink(u)}">${av(u, 'sm')}</a><a class="nm" href="${ulink(u)}"><b>${esc(u.displayName)}</b><span>${statusLine(u)}</span></a><button class="icon-btn" style="width:32px;height:32px" data-act="invite" data-user="${esc(u.username)}" title="Challenge ${esc(u.displayName)}" aria-label="Challenge ${esc(u.displayName)}">${ic('sword')}</button></div>`).join('')
     : `<div class="empty-state" style="padding:14px">${S.me ? 'You are the only player online.' : 'Sign in to appear online.'}</div>`;
   const existing = $('#sideOnline', side);
-  if (existing) { existing.innerHTML = list; $('#sideOnlineN', side).textContent = S.online.length; return; }
+  if (existing) { existing.innerHTML = list; $('#sideOnlineN', side).textContent = S.online.length; renderSideRivals(); return; }
   side.innerHTML = `<section class="panel"><div class="panel-h"><h3><i class="dot pulse"></i> Online now · <span id="sideOnlineN">${S.online.length}</span></h3><a class="link" href="/players">All</a></div><div class="online-list" id="sideOnline">${list}</div></section>
-    <section class="panel grow"><div class="panel-h"><h3>${ic('globe')} Lobby chat</h3><a class="link" href="/chat">Open</a></div>
-    <div class="mini-chat"><div class="msgs" id="miniMsgs"></div><form class="compose" id="miniForm"><input id="miniIn" maxlength="500" placeholder="${S.me ? 'Say hi to everyone…' : 'Sign in to chat'}" aria-label="Lobby message"><button class="btn primary" aria-label="Send">${ic('send')}</button></form></div></section>`;
-  $('#miniForm').onsubmit = (e) => { e.preventDefault(); sendLobby($('#miniIn')); };
-  loadLobby().then(() => { $('#miniMsgs').innerHTML = msgsHtml(S.lobby.slice(-30)); scrollEnd($('#miniMsgs')); });
+    <section class="panel" style="margin-top:14px"><div class="panel-h"><h3>🤖 AI rivals · ready to play</h3><a class="link" href="/players?tab=ai">All</a></div><div class="online-list" id="sideRivals"></div><p class="ai-note">Computer players. A new line-up every 15 minutes.</p></section>`;
+  renderSideRivals();
 }
-function appendMini(m) { const box = $('#miniMsgs'); if (!box) return; box.insertAdjacentHTML('beforeend', msgHtml(m, S.lobby[S.lobby.length - 2])); scrollEnd(box); }
-async function loadLobby() { if (!S.lobby) { try { S.lobby = (await api('/chat/lobby')).messages; } catch (e) { S.lobby = []; } } }
-function sendLobby(input) {
-  if (needLogin('Sign in to chat with other players.')) return;
-  const body = input.value.trim(); if (!body) return;
-  sock.emit('chat:lobby', body, (r) => { if (r?.error) toast(esc(r.error), 'bad'); });
-  input.value = '';
+// Home: one Rivals panel and no count. People online come first, with a
+// Challenge button; computer rivals follow, each marked 🤖.
+const botMark = '<span class="bot-mark" title="Computer rival" aria-label="Computer rival">🤖</span>';
+function renderHomeRivals(side, others) {
+  side.dataset.mode = 'home';
+  const people = others.map((u) => `<div class="urow"><a href="${ulink(u)}">${av(u, 'sm')}</a><a class="nm" href="${ulink(u)}"><b>${esc(u.displayName)}</b><span>${statusLine(u)}</span></a><button class="btn sm primary" data-act="invite" data-user="${esc(u.username)}" aria-label="Challenge ${esc(u.displayName)}">${ic('sword')} Invite</button></div>`).join('');
+  const bots = rivalsReady().filter((r) => S.gmap[RIVAL_MODES[r.mode].game]).slice(0, Math.max(3, 7 - others.length)).map((r) => {
+    const m = RIVAL_MODES[r.mode];
+    return `<div class="urow ai">${av(r, 'sm', false)}<div class="nm"><b>${esc(r.displayName)} ${botMark}</b><span>${m.icon} Ready for ${esc(m.label)} · ${esc(r.tier.name)}</span></div><a class="btn sm primary" href="${rivalLink(r)}" aria-label="Play ${esc(r.displayName)}, a computer rival, at ${esc(m.label)}">${ic('play')} Play</a></div>`;
+  }).join('');
+  side.innerHTML = `<section class="panel"><div class="panel-h"><h3>⚔️ Rivals · ready to play</h3><a class="link" href="/players">All</a></div><div class="online-list">${people}${bots}</div><p class="ai-note">${botMark} computer rival · new line-up every 15 minutes</p></section>`;
+  clearTimeout(rivalSlotT);
+  rivalSlotT = setTimeout(() => renderSide(), msToNextSlot() + 500);
 }
+let rivalSlotT = 0;
+function renderSideRivals() {
+  const el = $('#sideRivals'); if (!el) return;
+  el.innerHTML = rivalsReady().filter((r) => S.gmap[RIVAL_MODES[r.mode].game]).slice(0, 6).map((r) => rivalRow(r)).join('');
+  // The line-up changes every 15 minutes: redraw then.
+  clearTimeout(rivalSlotT);
+  rivalSlotT = setTimeout(() => { renderSideRivals(); if (location.pathname === '/players') onRivalSlot?.(); }, msToNextSlot() + 500);
+}
+let onRivalSlot = null;
 function msgHtml(m, prev) {
   const mine = m.from.id === S.me?.id;
   const cont = prev && prev.from.id === m.from.id && m.at - prev.at < 120e3;
@@ -381,8 +444,10 @@ let routeSeq = 0;
 async function route(soft) {
   const seq = ++routeSeq;
   closeMenus(); if (!soft) closeModal();
-  S.cleanup?.(); S.cleanup = null; onPresence = onActivity = onLobby = onDM = onRelay = onMatchEnd = null;
+  S.cleanup?.(); S.cleanup = null; onPresence = onActivity = onDM = onRelay = onMatchEnd = onMatchHere = onPending = null;
   const path = location.pathname;
+  syncPage(path);
+  if (!path.startsWith('/play/')) FS.exit();
   const main = $('#main');
   $('#shell').classList.remove('wide');
   renderChrome();
@@ -398,6 +463,26 @@ async function route(soft) {
   main.innerHTML = `<div class="empty-state" style="padding:80px 20px"><div class="big">🕹️</div><h2 class="display">404 – Level not found</h2><p><a class="btn primary" href="/">Back home</a></p></div>`;
 }
 addEventListener('popstate', () => route());
+
+// Each public page is its own HTML file (tools/build-pages.mjs). When the app moves to another
+// page, take the title, search tags and the text under the game from that page's file.
+const PAGE_TAGS = ['meta[name="description"]', 'link[rel="canonical"]', 'meta[name="robots"]', 'meta[property="og:title"]', 'meta[property="og:description"]', 'meta[property="og:url"]', 'meta[property="og:image"]'];
+let pageDocPath = location.pathname;
+const pageDocs = {};
+async function syncPage(path) {
+  if (path === pageDocPath) return;
+  pageDocPath = path;
+  const old = $('#pageInfo'); if (old) old.hidden = true;
+  try {
+    const html = await (pageDocs[path] ||= fetch(path).then((r) => { if (!r.ok) throw new Error(r.status); return r.text(); }));
+    if (pageDocPath !== path) return;
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    document.title = doc.title;
+    for (const q of PAGE_TAGS) { $(q)?.remove(); const t = doc.querySelector(q); if (t) document.head.append(t); }
+    $('#pageInfo')?.remove();
+    const now = doc.querySelector('#pageInfo'); if (now) $('.foot').before(now);
+  } catch (e) { delete pageDocs[path]; }
+}
 
 document.addEventListener('click', (e) => {
   const t = e.target;
@@ -427,14 +512,13 @@ document.addEventListener('click', (e) => {
 });
 
 // ------------------------------------------------------------------ pages
-function gameCard(g) {
+function gameCard(g, live = true) {
   return `<article class="gcard" style="--ac:${g.accent}">
-    <a class="cover" href="/play/${g.id}" aria-label="Play ${esc(g.name)}"><img src="${g.cover}" alt="" loading="lazy">
-      <span class="live"><i class="dot ${g.playingNow ? 'pulse' : 'offline'}"></i>${g.playingNow} playing</span>${g.multiplayer ? '<span class="mp">MULTIPLAYER</span>' : ''}
+    <a class="cover" href="/play/${g.id}" aria-label="Play ${esc(g.name)}"><img src="${g.cover}" alt="${esc(g.name)} – ${esc(g.genre)} game" loading="lazy">
+      ${g.multiplayer ? '<span class="mp">MULTIPLAYER</span>' : ''}
       <span class="play-ov"><span>${ic('play')}</span></span></a>
     <div class="body"><h3>${esc(g.name)}<small>${esc(g.genre)}</small></h3><p>${esc(g.tagline)}</p>
       <div class="chips">${g.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>
-      <div class="meta"><div><b>${compact(g.plays)}</b>plays</div><div><b>${compact(g.players)}</b>players</div><div><b>${compact(g.best)}</b>top score</div></div>
       <div class="acts"><a class="btn play" href="/play/${g.id}">${ic('play')} Play now</a>${g.multiplayer ? `<button class="btn" data-act="invite" data-game="${g.id}">${ic('sword')} Challenge</button>` : ''}</div>
     </div></article>`;
 }
@@ -465,31 +549,33 @@ function feedItem(a) {
   return `<a class="feed-item" href="${ulink(a.user)}" style="--ac:${g?.accent}">${av(a.user, 'sm', false)}<span class="nm"><b>${esc(a.user.displayName)}</b> scored <b>${fmt(a.score)}</b> in <span class="g">${esc(g?.name || a.game)}</span>${a.won === 1 ? ' 🏆' : ''}</span><time>${ago(a.at)}</time></a>`;
 }
 
+// The Leaderboard's ranking: players and the top 10 computer rivals together
+// (so real players are never pushed off it). The home page shows its top 3.
+function mergedBoard(real, game, period) {
+  const bots = RIVAL_GAMES.includes(game) || game === 'all' ? rivalScores(game, period).sort((a, b) => b.score - a.score).slice(0, 10) : [];
+  return [...real, ...bots].sort((a, b) => b.score - a.score).slice(0, 50).map((x, i) => ({ ...x, rank: i + 1 }));
+}
 async function pageHome(main, stale) {
   main.innerHTML = `<div class="skel" style="height:380px;border-radius:24px"></div>`;
-  const [games, stats, hl, lb, act] = await Promise.all([loadGames(), api('/stats'), api('/highlights'), api('/leaderboard?period=all&limit=6'), api('/activity')]);
+  // The home page shows no player counts, top-player list or live activity feed.
+  const [games, stats, hl, lb] = await Promise.all([loadGames(), api('/stats'), api('/highlights'), api('/leaderboard?game=all&period=all&limit=50')]);
+  const top3 = mergedBoard(lb.rows, 'all', 'all').slice(0, 3);
+  const podLink = (u) => u.ai ? rivalLink(u) : ulink(u);
+  const hpod = (x, p) => x ? `<a class="pod p${p}" href="${podLink(x.user)}"><span class="place">${p}</span>${av(x.user, p === 1 ? 'xl' : 'lg', !x.user.ai)}<b>${esc(x.user.displayName)}${x.user.ai ? ` ${botMark}` : ''}</b><span class="score">${compact(x.score)}</span><span class="tag">${fmt(x.plays)} games</span></a>` : `<div class="pod p${p}"><span class="place">${p}</span><span class="av lg">?</span><b style="color:var(--mute)">Open spot</b></div>`;
   if (stale()) return;
   S.stats = stats;
-  const tile = (k, label, icon, c) => `<div class="stat" style="--c:${c}"><div class="ic">${ic(icon)}</div><b data-stat="${k}">0</b><span>${label}</span></div>`;
   main.innerHTML = `
     <section class="hero" id="hero">
-      ${games.map((g, i) => `<div class="hero-slide ${i ? '' : 'on'}"><img src="${g.cover}" alt=""></div>`).join('')}
+      ${games.map((g, i) => `<div class="hero-slide ${i ? '' : 'on'}"><img src="${g.cover}" alt="${esc(g.name)} – ${esc(g.genre)} game"></div>`).join('')}
       <div class="hero-body" id="heroBody"></div>
       <div class="hero-dots">${games.map((g, i) => `<button class="${i ? '' : 'on'}" data-slide="${i}" aria-label="Show ${esc(g.name)}"></button>`).join('')}</div>
     </section>
-    <section class="stats">
-      ${tile('online', 'Online now', 'bolt', '#2fe37b')}${tile('players', 'Registered players', 'users', '#4fd8ff')}${tile('plays', 'Games played', 'games', '#7a3cff')}${tile('totalScore', 'Total points scored', 'star', '#ffd23f')}${tile('playsToday', 'Games today', 'fire', '#ff3d7f')}
-    </section>
     ${!S.me ? `<div class="banner-cta" style="margin-top:20px"><span style="font-size:30px">🎮</span><div><b>Join Gamoria – it's free</b><span>Save your scores, get on the leaderboards, follow friends and challenge them live.</span></div><button class="btn primary" data-act="register">Create account</button><button class="btn" data-act="login">Sign in</button></div>` : ''}
     <section class="sec"><div class="sec-h"><div><h2>Hall of fame</h2><p>Most points scored across all games.</p></div></div>
+      ${top3.length ? `<div class="podium">${hpod(top3[1], 2)}${hpod(top3[0], 1)}${hpod(top3[2], 3)}</div><p class="ai-note" style="text-align:center;margin-bottom:16px">Top 3 on the <a class="link" href="/leaderboard">leaderboard</a>${top3.some((x) => x.user.ai) ? ` · ${botMark} computer rival` : ''}</p>` : ''}
       <div class="spots">${spotCard(hl.playerOfDay, 'day')}${spotCard(hl.playerOfMonth, 'month')}</div></section>
     <section class="sec"><div class="sec-h"><div><h2>Games</h2><p>Play instantly in your browser, on desktop or mobile.</p></div><a class="link" href="/games">See all</a></div>
-      <div class="games">${games.map(gameCard).join('')}</div></section>
-    <section class="sec two">
-      <div class="panel"><div class="panel-h"><h3>${ic('trophy')} Top players</h3><a class="link" href="/leaderboard">Full leaderboard</a></div><div class="panel-b rows">${lbRows(lb.rows)}</div></div>
-      <div class="panel"><div class="panel-h"><h3><i class="dot pulse"></i> Live activity</h3></div><div class="panel-b rows" id="feed">${act.items.length ? act.items.slice(0, 8).map(feedItem).join('') : '<div class="empty-state"><div class="big">📡</div>Scores appear here the moment they land.</div>'}</div></div>
-    </section>`;
-  updateStatTiles();
+      <div class="games">${games.map((g) => gameCard(g, false)).join('')}</div></section>`;
   // hero carousel
   let idx = 0;
   const show = (i) => {
@@ -498,7 +584,7 @@ async function pageHome(main, stale) {
     $$('[data-slide]', main).forEach((s, k) => s.classList.toggle('on', k === idx));
     const champ = hl.champions[g.id];
     $('#heroBody').style.setProperty('--hero-c', g.accent);
-    $('#heroBody').innerHTML = `<span class="eyebrow">${ic('fire')} ${esc(g.genre)} · ${g.playingNow} playing now</span><h1>${esc(g.name)}<small>${esc(g.subtitle.toUpperCase())}</small></h1><p>${esc(g.tagline)}${champ ? ` Record: <b>${fmt(champ.score)}</b> by ${esc(champ.user.displayName)}.` : ''}</p>
+    $('#heroBody').innerHTML = `<span class="eyebrow">${ic('fire')} ${esc(g.genre)}</span><h2>${esc(g.name)}<small>${esc(g.subtitle.toUpperCase())}</small></h2><p>${esc(g.tagline)}${champ ? ` Record: <b>${fmt(champ.score)}</b> by ${esc(champ.user.displayName)}.` : ''}</p>
       <div class="row"><a class="btn primary lg" href="/play/${g.id}">${ic('play')} Play now</a>${g.multiplayer ? `<button class="btn lg" data-act="invite" data-game="${g.id}">${ic('sword')} Challenge a friend</button>` : ''}</div>`;
   };
   show(0);
@@ -510,7 +596,7 @@ async function pageHome(main, stale) {
 
 async function pageGames(main, stale) {
   const games = await loadGames(); if (stale()) return;
-  main.innerHTML = `<div class="page-h"><h1>Game library</h1><p>${games.length} games · free to play · no download needed</p></div><div class="games">${games.map(gameCard).join('')}</div>`;
+  main.innerHTML = `<div class="page-h"><h1>Game library</h1><p>${games.length} games · free to play · no download needed</p></div><div class="games">${games.map((g) => gameCard(g)).join('')}</div>`;
 }
 
 async function pageLeaderboard(main, stale) {
@@ -526,13 +612,19 @@ async function pageLeaderboard(main, stale) {
     $$('#lbPeriod .chip').forEach((b) => b.classList.toggle('on', b.dataset.p === period));
     history.replaceState({}, '', `/leaderboard?game=${game}&period=${period}`);
     const r = await api(`/leaderboard?game=${game}&period=${period}&limit=50`); if (stale()) return;
-    const rows = r.rows, top = rows.slice(0, 3);
-    const pod = (r, p) => r ? `<a class="pod p${p}" href="${ulink(r.user)}"><span class="place">${p}</span>${av(r.user, p === 1 ? 'xl' : 'lg')}<b>${esc(r.user.displayName)}</b><span class="score">${compact(r.score)}</span><span class="tag">${fmt(r.plays)} games</span></a>` : `<div class="pod p${p}"><span class="place">${p}</span><span class="av lg">?</span><b style="color:var(--mute)">Open spot</b></div>`;
-    $('#lbBody').innerHTML = !rows.length ? `<div class="panel"><div class="empty-state" style="padding:50px"><div class="big">🏁</div>No scores for this period yet. <a class="link" href="/games">Go set one!</a></div></div>` : `
+    // One board: players and the top 10 computer rivals together (so real
+    // players are never pushed off it). Rivals carry the AI badge
+    // and link to a game against them, not to a profile.
+    const rows = mergedBoard(r.rows, game, period);
+    const top = rows.slice(0, 3);
+    const link = (u) => u.ai ? rivalLink(u) : ulink(u);
+    const nm = (u) => `${esc(u.displayName)}${u.ai ? ` ${aiBadge}` : ''}`;
+    const pod = (r, p) => r ? `<a class="pod p${p}" href="${link(r.user)}"><span class="place">${p}</span>${av(r.user, p === 1 ? 'xl' : 'lg', !r.user.ai)}<b>${nm(r.user)}</b><span class="score">${compact(r.score)}</span><span class="tag">${fmt(r.plays)} games</span></a>` : `<div class="pod p${p}"><span class="place">${p}</span><span class="av lg">?</span><b style="color:var(--mute)">Open spot</b></div>`;
+    $('#lbBody').innerHTML = `<section class="sec"><div class="sec-h"><div><h2>Rivals · today's scores to beat</h2><p>Players with an ${aiBadge} badge are computer rivals: tap one to play them.</p></div></div>` + (!rows.length ? `<div class="panel"><div class="empty-state" style="padding:50px"><div class="big">🏁</div>No scores for this period yet. <a class="link" href="/games">Go set one!</a></div></div>` : `
       <div class="podium">${pod(top[1], 2)}${pod(top[0], 1)}${pod(top[2], 3)}</div>
       <div class="panel" style="overflow-x:auto"><table class="table"><thead><tr><th>#</th><th>Player</th><th class="num hide-m">Games</th><th class="num hide-m">Wins</th><th class="num">${game === 'all' ? 'Total' : 'Best'}</th></tr></thead><tbody>
-      ${rows.map((x) => `<tr class="${x.user.id === S.me?.id ? 'me' : ''}"><td><span class="rk r${x.rank}">${x.rank}</span></td><td><a class="who" href="${ulink(x.user)}">${av(x.user, 'sm')}<b>${esc(x.user.displayName)}</b></a></td><td class="num hide-m">${fmt(x.plays)}</td><td class="num hide-m">${fmt(x.wins)}</td><td class="num">${fmt(x.score)}</td></tr>`).join('')}
-      </tbody></table></div>`;
+      ${rows.map((x) => `<tr class="${x.user.id === S.me?.id ? 'me' : ''}"><td><span class="rk r${x.rank}">${x.rank}</span></td><td><a class="who" href="${link(x.user)}">${av(x.user, 'sm', !x.user.ai)}<b>${nm(x.user)}</b></a></td><td class="num hide-m">${fmt(x.plays)}</td><td class="num hide-m">${fmt(x.wins)}</td><td class="num">${fmt(x.score)}</td></tr>`).join('')}
+      </tbody></table></div>`) + `</section>`;
   };
   $('#lbGame').onclick = (e) => { const b = e.target.closest('[data-g]'); if (b) { game = b.dataset.g; load(); } };
   $('#lbPeriod').onclick = (e) => { const b = e.target.closest('[data-p]'); if (b) { period = b.dataset.p; load(); } };
@@ -546,28 +638,34 @@ function playerCard(u) {
 }
 async function pagePlayers(main, stale) {
   if (!S.games.length) await loadGames();
-  let tab = new URLSearchParams(location.search).get('tab') || 'online';
+  // No "Online now" tab here: people online are listed in the Rivals panel.
+  let tab = new URLSearchParams(location.search).get('tab') || 'ai';
+  if (tab === 'online') tab = 'ai';
   main.innerHTML = `<div class="page-h"><h1>Players</h1><p>Find friends, follow rivals and challenge whoever is online.</p></div>
-    <div class="lb-filters"><div class="chips" id="plTabs">${[['online', 'Online now'], ['following', 'Following'], ['followers', 'Followers'], ['all', 'Everyone']].map(([k, l]) => `<button class="chip" data-t="${k}">${l}</button>`).join('')}</div>
+    <div class="lb-filters"><div class="chips" id="plTabs">${[['ai', '🤖 AI rivals'], ['following', 'Following'], ['followers', 'Followers'], ['all', 'Everyone']].map(([k, l]) => `<button class="chip" data-t="${k}">${l}</button>`).join('')}</div>
     <label class="search">${ic('search')}<input id="plQ" placeholder="Search players" aria-label="Search players"></label></div><div id="plBody"></div>`;
   const load = async () => {
     $$('#plTabs .chip').forEach((b) => b.classList.toggle('on', b.dataset.t === tab));
     const q = $('#plQ').value.trim();
     const body = $('#plBody');
+    if (!q && tab === 'ai') {
+      const ready = rivalsReady().filter((r) => S.gmap[RIVAL_MODES[r.mode].game]);
+      body.innerHTML = `<p class="ai-note" style="margin:0 0 12px">${RIVAL_NOTE} The line-up changes every 15 minutes.</p><div class="pcards">${ready.map(rivalCard).join('')}</div>`;
+      return;
+    }
     if (!q && (tab === 'following' || tab === 'followers') && !S.me) { body.innerHTML = `<div class="panel"><div class="empty-state" style="padding:40px"><div class="big">⭐</div>Sign in to follow players.<p><button class="btn primary" data-act="login">Sign in</button></p></div></div>`; return; }
     let users;
     if (q) users = (await api('/users?q=' + encodeURIComponent(q))).users;
-    else if (tab === 'online') { const r = await api('/online'); users = r.users; }
     else if (tab === 'all') users = (await api('/users')).users;
     else users = (await api(`/users/${encodeURIComponent(S.me.username)}/${tab}`)).users;
     if (stale()) return;
-    const extra = !q && tab === 'online' && S.visitors > 0 ? `<p style="color:var(--dim)">+ ${fmt(S.visitors)} visitor${S.visitors > 1 ? 's' : ''} browsing without an account</p>` : '';
+    const extra = '';
     body.innerHTML = users.length ? `${extra}<div class="pcards">${users.map(playerCard).join('')}</div>`
-      : `${extra}<div class="panel"><div class="empty-state" style="padding:40px"><div class="big">${tab === 'online' ? '🌙' : '🔍'}</div>${q ? 'No players match that search.' : tab === 'online' ? 'Nobody else is online right now.' : tab === 'following' ? "You aren't following anyone yet." : tab === 'followers' ? 'No followers yet. Play more and climb the ranks!' : 'No players yet.'}</div></div>`;
+      : `${extra}<div class="panel"><div class="empty-state" style="padding:40px"><div class="big">${tab === 'online' ? '🌙' : '🔍'}</div>${q ? 'No players match that search.' : tab === 'online' ? 'Nobody else is online right now. <a class="link" href="/players?tab=ai">Play an AI rival</a>' : tab === 'following' ? "You aren't following anyone yet." : tab === 'followers' ? 'No followers yet. Play more and climb the ranks!' : 'No players yet.'}</div></div>`;
   };
   $('#plTabs').onclick = (e) => { const b = e.target.closest('[data-t]'); if (b) { tab = b.dataset.t; $('#plQ').value = ''; history.replaceState({}, '', '/players?tab=' + tab); load(); } };
   let deb; $('#plQ').oninput = () => { clearTimeout(deb); deb = setTimeout(load, 250); };
-  onPresence = () => { if (tab === 'online' && !$('#plQ').value) load(); };
+  onRivalSlot = () => { if (tab === 'ai') load(); };
   await load();
 }
 
@@ -589,29 +687,43 @@ async function pageProfile(main, stale, username) {
   });
 }
 
+// One-to-one chat with players you follow or who follow you.
 async function pageChat(main, stale, username) {
   $('#shell').classList.add('wide');
-  if (!S.me) { main.innerHTML = `<div class="panel"><div class="empty-state" style="padding:60px 20px"><div class="big">💬</div><h2 class="display" style="margin-bottom:8px">Chat with players</h2><p>Talk in the lobby or send private messages.</p><button class="btn primary" data-act="login">Sign in to chat</button></div></div>`; return; }
-  await loadLobby();
-  const [{ conversations }, dm] = await Promise.all([api('/chat/conversations'), username ? api('/chat/dm/' + encodeURIComponent(username)) : null]);
+  if (!S.me) { main.innerHTML = `<div class="panel"><div class="empty-state" style="padding:60px 20px"><div class="big">💬</div><h2 class="display" style="margin-bottom:8px">Chat with friends</h2><p>Send private messages to players you follow or who follow you.</p><button class="btn primary" data-act="login">Sign in to chat</button></div></div>`; return; }
+  const me = encodeURIComponent(S.me.username);
+  const [{ conversations }, dm, fwing, fwers] = await Promise.all([
+    api('/chat/conversations'),
+    username ? api('/chat/dm/' + encodeURIComponent(username)) : null,
+    api(`/users/${me}/following`).catch(() => ({ users: [] })),
+    api(`/users/${me}/followers`).catch(() => ({ users: [] })),
+  ]);
   if (stale()) return;
   if (dm) refreshUnread();
   const convs = conversations.slice();
   if (dm && !convs.some((c) => c.user.id === dm.user.id)) convs.unshift({ user: dm.user, last: null, unread: 0 });
-  const thread = dm ? { user: dm.user, msgs: dm.messages } : { user: null, msgs: S.lobby };
-  const convHtml = () => `<a class="conv ${!thread.user ? 'on' : ''}" href="/chat"><span class="lobby-ic">${ic('globe')}</span><span class="nm"><b>Lobby</b><span>Everyone on Gamoria</span></span></a>` +
-    convs.map((c) => `<a class="conv ${thread.user?.id === c.user.id ? 'on' : ''}" href="/chat/${encodeURIComponent(c.user.username)}">${av(c.user)}<span class="nm"><b>${esc(c.user.displayName)}</b><span>${c.last ? (c.last.mine ? 'You: ' : '') + esc(c.last.body) : 'Say hello 👋'}</span></span>${c.unread ? `<span class="unread">${c.unread}</span>` : ''}</a>`).join('');
-  main.innerHTML = `<div class="chat panel ${username ? 'in-thread' : ''}" id="chatBox"><div class="convs" id="convs">${convHtml()}</div>
-    <div class="thread"><div class="thread-h"><a class="icon-btn" href="/chat" style="${username ? '' : 'display:none'}" aria-label="Back">${ic('back')}</a>
-      ${thread.user ? `<a href="${ulink(thread.user)}">${av(thread.user)}</a><div class="nm"><b>${esc(thread.user.displayName)}</b><span>${statusLine(thread.user)}</span></div>${thread.user.online ? `<button class="btn sm primary" data-act="invite" data-user="${esc(thread.user.username)}">${ic('sword')} Challenge</button>` : ''}`
-      : `<span class="lobby-ic">${ic('globe')}</span><div class="nm"><b>Lobby</b><span><i class="dot"></i> ${fmt(S.online.length)} players online</span></div><button class="btn sm chat-list-btn" id="showConvs">Conversations</button>`}</div>
-    <div class="msgs" id="msgs">${msgsHtml(thread.msgs)}</div>
-    <form class="compose" id="compose"><input id="msgIn" maxlength="1000" autocomplete="off" placeholder="${thread.user ? `Message ${esc(thread.user.displayName)}` : 'Message everyone'}" aria-label="Message"><button class="btn primary">${ic('send')}<span class="hide-m">Send</span></button></form></div></div>`;
-  const box = $('#msgs'); scrollEnd(box);
-  $('#showConvs')?.addEventListener('click', () => $('#chatBox').classList.remove('in-thread'));
-  if (!username && matchMedia('(max-width: 860px)').matches) $('#chatBox').classList.remove('in-thread');
-  // Mobile: lobby is a thread too; show it when the user taps Lobby.
-  $('#convs').addEventListener('click', (e) => { const a = e.target.closest('a.conv'); if (a && a.getAttribute('href') === '/chat' && location.pathname === '/chat') { e.preventDefault(); $('#chatBox').classList.add('in-thread'); } });
+  if (dm) for (const c of convs) if (c.user.id === dm.user.id) c.unread = 0; // opening the thread reads it
+  // Friends: everyone you follow or who follows you, for starting a new chat.
+  const friends = new Map();
+  for (const u of [...fwing.users, ...fwers.users]) if (u.id !== S.me.id && !friends.has(u.id)) friends.set(u.id, u);
+  const thread = dm ? { user: dm.user, msgs: dm.messages, can: dm.canMessage } : null;
+  const convHtml = () => {
+    const rows = convs.map((c) => `<a class="conv ${thread?.user.id === c.user.id ? 'on' : ''}" href="/chat/${encodeURIComponent(c.user.username)}">${av(c.user)}<span class="nm"><b>${esc(c.user.displayName)}</b><span>${c.last ? (c.last.mine ? 'You: ' : '') + esc(c.last.body) : 'Say hello 👋'}</span></span>${c.unread ? `<span class="unread">${c.unread}</span>` : ''}</a>`).join('');
+    const fresh = [...friends.values()].filter((u) => !convs.some((c) => c.user.id === u.id));
+    const start = fresh.map((u) => `<a class="conv" href="/chat/${encodeURIComponent(u.username)}">${av(u)}<span class="nm"><b>${esc(u.displayName)}</b><span>@${esc(u.username)}</span></span></a>`).join('');
+    return `<div class="conv-h">Messages</div>${rows || '<div class="empty-state" style="padding:14px">No conversations yet.</div>'}`
+      + (start ? `<div class="conv-h">Start a chat</div>${start}` : '')
+      + (friends.size ? '' : `<div class="empty-state" style="padding:14px">Follow players to chat with them. Players who follow you can chat too.<br><a class="btn sm" href="/players" style="margin-top:10px">Find players</a></div>`);
+  };
+  const compose = () => !thread ? ''
+    : thread.can ? `<form class="compose" id="compose"><input id="msgIn" maxlength="1000" autocomplete="off" placeholder="Message ${esc(thread.user.displayName)}" aria-label="Message"><button class="btn primary">${ic('send')}<span class="hide-m">Send</span></button></form>`
+    : `<div class="compose locked"><span>You can message players you follow or who follow you.</span>${followBtn(thread.user)}</div>`;
+  main.innerHTML = `<div class="chat panel ${thread ? 'in-thread' : ''}" id="chatBox"><div class="convs" id="convs">${convHtml()}</div>
+    <div class="thread">${thread ? `<div class="thread-h"><a class="icon-btn" href="/chat" aria-label="Back">${ic('back')}</a>
+      <a href="${ulink(thread.user)}">${av(thread.user)}</a><div class="nm"><b>${esc(thread.user.displayName)}</b><span>${statusLine(thread.user)}</span></div>${thread.user.online ? `<button class="btn sm primary" data-act="invite" data-user="${esc(thread.user.username)}">${ic('sword')} Challenge</button>` : ''}</div>
+    <div class="msgs" id="msgs">${msgsHtml(thread.msgs)}</div>${compose()}`
+    : `<div class="empty-state" style="margin:auto;padding:40px 20px"><div class="big">💬</div><h3 class="display" style="margin-bottom:6px">Your messages</h3><p>Pick a friend to chat one to one.</p></div>`}</div></div>`;
+  const box = $('#msgs'); if (box) scrollEnd(box);
   const push = (m) => { const prev = thread.msgs[thread.msgs.length - 1]; if (!box.querySelector('.msg')) box.innerHTML = ''; box.insertAdjacentHTML('beforeend', msgHtml(m, prev)); thread.msgs.push(m); scrollEnd(box); };
   const bump = (other, body, mine, unreadInc) => {
     const c = convs.find((x) => x.user.id === other.id);
@@ -619,23 +731,78 @@ async function pageChat(main, stale, username) {
     else convs.unshift({ user: other, last: { body, mine }, unread: unreadInc });
     $('#convs').innerHTML = convHtml();
   };
-  $('#compose').onsubmit = (e) => {
+  const form = $('#compose');
+  if (form) form.onsubmit = (e) => {
     e.preventDefault();
     const inp = $('#msgIn'); const body = inp.value.trim(); if (!body) return;
-    if (!thread.user) return sendLobby(inp);
     const to = thread.user;
     sock.emit('chat:dm', { to: to.username, body }, (r) => { if (r?.error) toast(esc(r.error), 'bad'); else bump(to, body, true, 0); });
     inp.value = '';
   };
-  if (thread.user) { const stop = watchDM(thread.user.username, push); S.cleanup = stop; }
-  if (!thread.user) onLobby = (m) => { if (thread.msgs !== S.lobby) return; const prev = S.lobby[S.lobby.length - 2]; if (!box.querySelector('.msg')) box.innerHTML = ''; box.insertAdjacentHTML('beforeend', msgHtml(m, prev)); scrollEnd(box); };
+  // Following from the locked thread opens the chat right away.
+  const lockBtn = $('.compose.locked [data-follow]');
+  if (lockBtn) new MutationObserver(() => { if (lockBtn.dataset.following === '1') go('/chat/' + encodeURIComponent(thread.user.username), true); }).observe(lockBtn, { attributes: true, attributeFilter: ['data-following'] });
+  if (thread) { const stop = watchDM(thread.user.username, push); S.cleanup = stop; }
   onDM = (m) => {
-    const open = thread.user?.id === m.from.id;
+    const open = thread?.user.id === m.from.id;
     bump(m.from, m.body, false, open ? 0 : 1);
     if (!open) { S.unread++; renderBadges(); }
     return true;
   };
-  if (matchMedia('(hover: hover)').matches) $('#msgIn').focus();
+  if (form && matchMedia('(hover: hover)').matches) $('#msgIn').focus();
+}
+
+// ------------------------------------------------------------------ full screen
+// The whole page goes full screen and the game stage fills it, so invites,
+// dialogs and toasts stay visible on top of a game. Full screen stays on when
+// one game page replaces another (accepting a challenge mid-game). iPhone
+// Safari has no Fullscreen API, so there the stage is just pinned over the window.
+const FS = {
+  on: false, stage: null, listeners: new Set(), wasNative: false,
+  native: () => document.fullscreenElement || document.webkitFullscreenElement,
+  apply() {
+    const on = this.on && !!this.stage;
+    document.documentElement.classList.toggle('pfs-lock', on);
+    this.stage?.classList.toggle('pseudo-fs', on);
+    if (on) scrollTo(0, 0);
+    this.listeners.forEach((f) => f(this.on));
+  },
+  // Call straight from a tap or click: browsers only allow full screen then.
+  enter(orientation) {
+    if (this.on) return Promise.resolve();
+    this.on = true; this.apply();
+    const el = document.documentElement, req = el.requestFullscreen || el.webkitRequestFullscreen;
+    if (!req || this.native()) return Promise.resolve();
+    let p; try { p = req.call(el, { navigationUI: 'hide' }); } catch (e) { return Promise.resolve(); }
+    const lock = () => (orientation === 'landscape' ? screen.orientation?.lock?.('landscape').catch(() => {}) : null);
+    // Some browsers leave the request hanging; don't wait forever.
+    return Promise.race([Promise.resolve(p).then(lock, () => {}), new Promise((r) => setTimeout(r, 1200))]);
+  },
+  exit() {
+    if (!this.on) return;
+    this.on = false;
+    if (this.native()) { try { (document.exitFullscreen || document.webkitExitFullscreen)?.call(document)?.catch?.(() => {}); } catch (e) {} }
+    try { screen.orientation?.unlock?.(); } catch (e) {}
+    this.apply();
+  },
+  attach(stage) { this.stage = stage; this.apply(); },
+  // Leaves the page in full screen for the next game page; route() ends it
+  // when the next page isn't a game.
+  detach(stage) { if (this.stage === stage) this.stage = null; },
+};
+const onFsChange = () => { const n = !!FS.native(); if (FS.wasNative && !n) FS.exit(); FS.wasNative = n; };
+document.addEventListener('fullscreenchange', onFsChange); document.addEventListener('webkitfullscreenchange', onFsChange);
+
+// Start downloading a game's files as soon as a challenge for it shows up,
+// so the match opens without waiting for the network.
+const warmed = new Set();
+function warmGame(g) {
+  if (!g || warmed.has(g.id)) return; warmed.add(g.id);
+  for (const u of [g.url, ...(g.preload || [])]) {
+    const l = document.createElement('link'); l.rel = 'prefetch'; l.href = u;
+    if (/^https?:/.test(u) && !u.startsWith(location.origin)) l.crossOrigin = 'anonymous';
+    document.head.append(l);
+  }
 }
 
 // ------------------------------------------------------------------ play page
@@ -646,21 +813,31 @@ async function pagePlay(main, stale, id) {
   if (stale()) return;
   $('#shell').classList.add('wide');
   const qs = new URLSearchParams(location.search);
-  const match = S.match && S.match.id === qs.get('match') && S.match.game === id ? S.match : null;
+  let match = S.match && S.match.id === qs.get('match') && S.match.game === id ? S.match : null;
   if (qs.get('match') && !match) history.replaceState({}, '', `/play/${id}`);
+  // A challenge this player sent for this game and is waiting on.
+  let waiting = !match && S.pending?.game === id ? S.pending : null;
+  let waitCode = null; // Yoddha: the room the challenger already opened
   let oppScore = 0;
+  // Playing one of the AI rivals (a computer player): ?rival=ai-arjun&rm=quick
+  const rivalMode = RIVAL_MODES[qs.get('rm')]?.game === id ? qs.get('rm') : Object.keys(RIVAL_MODES).find((k) => RIVAL_MODES[k].game === id);
+  const rival = !match && rivalMode ? rivalById(qs.get('rival')) : null;
+  const aiPick = RIVAL_GAMES.includes(id) && !match;
+  const vsbar = (m) => `<div class="vsbar"><div class="p">${av(S.me, 'sm', false)}<div><b>You</b><span id="vsMe">${m.game === 'glassbreaker' ? '0' : 'ready'}</span></div></div><span class="vs">VS</span><div class="p">${av(m.opponent, 'sm', false)}<div><b>${esc(m.opponent.displayName)}</b><span id="vsOpp">${m.game === 'glassbreaker' ? '0' : 'connecting'}</span></div></div><span class="grow"></span><button class="btn sm danger" id="leaveMatch">${ic('x')} Leave match</button></div>`;
   main.style.setProperty('--ac', g.accent);
   main.innerHTML = `<div class="play-top" style="--ac:${g.accent}"><a class="icon-btn" href="/games" aria-label="Back to games">${ic('back')}</a><h1>${esc(g.name)}<small>${esc(g.subtitle)}</small></h1><span class="grow"></span>
-      ${g.multiplayer && !match ? `<button class="btn" data-act="invite" data-game="${g.id}">${ic('sword')} Challenge a player</button>` : ''}
+      ${g.multiplayer && !match && !waiting ? `<button class="btn" data-act="invite" data-game="${g.id}" id="chalBtn">${ic('sword')} Challenge a player</button>` : ''}
+      ${aiPick && !waiting ? `<button class="btn" id="aiBtn">${ic('play')}<span class="hide-m">Play a rival</span></button>` : ''}
       <button class="btn" id="reloadBtn" title="Restart game">${ic('reload')}<span class="hide-m">Restart</span></button>
       <button class="btn primary" id="fsBtn">${ic('full')}<span class="hide-m">Full screen</span></button></div>
-    ${match ? `<div class="vsbar"><div class="p">${av(S.me, 'sm', false)}<div><b>You</b><span id="vsMe">${match.game === 'glassbreaker' ? '0' : 'ready'}</span></div></div><span class="vs">VS</span><div class="p">${av(match.opponent, 'sm', false)}<div><b>${esc(match.opponent.displayName)}</b><span id="vsOpp">${match.game === 'glassbreaker' ? '0' : 'connecting'}</span></div></div><span class="grow"></span><button class="btn sm danger" id="leaveMatch">${ic('x')} Leave match</button></div>` : ''}
+    <div id="vsSlot">${match ? vsbar(match) : rival ? `<div class="vsbar ai"><div class="p">${av(S.me, 'sm', false)}<div><b>You</b><span>ready</span></div></div><span class="vs">VS</span><div class="p">${av(rival, 'sm', false)}<div><b>${esc(rival.displayName)}</b><span>${RIVAL_MODES[rivalMode].icon} ${esc(RIVAL_MODES[rivalMode].label)} · ${esc(rival.tier.name)}</span></div></div><span class="grow"></span><a class="btn sm" href="/play/${id}">${ic('x')} No rival</a></div>` : ''}</div>
     <div class="stage" id="stage" style="--ac:${g.accent}">
-      <div class="cover-launch" id="launch"><img src="${g.cover}" alt=""><div class="inner"><span class="play-ov"><span>${ic('play')}</span></span><b class="display" style="font-size:22px">Tap to play</b><span style="color:var(--dim)">${esc(g.controls)}</span></div></div>
+      ${match || waiting ? '' : `<div class="cover-launch" id="launch"><img src="${g.cover}" alt=""><div class="inner"><span class="play-ov"><span>${ic('play')}</span></span><b class="display" style="font-size:22px">${rival ? `Tap to play ${esc(rival.displayName)} (AI)` : 'Tap to play'}</b><span style="color:var(--dim)">${esc(g.controls)}</span></div></div>`}
     </div>
     <div class="play-grid">
-      <div class="panel about"><div class="panel-h"><h3>${ic('games')} About</h3></div><div class="panel-b"><p>${esc(g.description)}</p><dl class="kv"><dt>Genre</dt><dd>${esc(g.genre)}</dd><dt>Controls</dt><dd>${esc(g.controls)}</dd><dt>Multiplayer</dt><dd>${!g.multiplayer ? 'Single player' : g.id === 'yoddha' ? 'Online 1v1 fights' : 'Live versus score race'}</dd></dl></div></div>
+      <div class="panel about"><div class="panel-h"><h3>${ic('games')} About</h3></div><div class="panel-b"><p>${esc(g.description)}</p><dl class="kv"><dt>Genre</dt><dd>${esc(g.genre)}</dd><dt>Controls</dt><dd>${esc(g.controls)}</dd><dt>Multiplayer</dt><dd>${!g.multiplayer ? esc(g.mpNote || 'Single player') : g.id === 'yoddha' ? 'Online 1v1 fights' : 'Live versus score race'}</dd></dl></div></div>
       <div class="panel"><div class="panel-h"><h3>${ic('target')} Your record</h3></div><div class="panel-b" id="myRec"></div></div>
+      ${RIVAL_GAMES.includes(id) ? `<div class="panel"><div class="panel-h"><h3>Rivals today</h3><a class="link" href="/players?tab=ai">All</a></div><div class="panel-b rows">${rivalBoard(id, Date.now(), 6).map((x) => rivalRow(x.user, { score: x.score, rank: x.rank, badge: false })).join('')}<p class="ai-note">Computer players: beat their scores. Not on the real leaderboard.</p></div></div>` : ''}
       <div class="panel"><div class="panel-h"><h3>${ic('trophy')} Top scores</h3><div class="chips" id="gpPeriod">${[['day', 'Today'], ['month', 'Month'], ['all', 'All']].map(([k, l]) => `<button class="chip ${k === 'all' ? 'on' : ''}" style="padding:4px 10px;font-size:12px" data-p="${k}">${l}</button>`).join('')}</div></div><div class="panel-b rows" id="gpLb"></div></div>
     </div>`;
 
@@ -679,82 +856,88 @@ async function pagePlay(main, stale, id) {
   const params = () => {
     const p = new URLSearchParams({ embed: '1' });
     if (S.me) p.set('name', S.me.displayName);
+    if (rival && !match) for (const [k, v] of Object.entries(rivalGameParams(rival, rivalMode))) p.set(k, v);
     if (match) {
       p.set('match', match.id);
       if (g.id === 'glassbreaker') { p.set('mode', 'versus'); p.set('seed', match.seed); p.set('opp', match.opponent.displayName); }
       if (g.id === 'yoddha') { if (match.role === 'host') p.set('gm', 'host'); else { p.set('gm', 'join'); p.set('code', match.code); } }
-    }
+    } else if (waiting && g.id === 'yoddha') p.set('gm', 'host'); // open the room while the rival decides
     return p.toString();
   };
   const launch = () => {
-    $('#launch')?.remove(); $('#waitBox')?.remove();
+    $('#launch')?.remove(); if (!waiting) $('#waitBox')?.remove();
     frame?.remove(); stage.classList.remove('fs-managed');
     frame = document.createElement('iframe');
     frame.src = `${g.url}?${params()}`;
     frame.title = g.name;
-    frame.allow = 'fullscreen; autoplay; gamepad; clipboard-write; screen-wake-lock';
+    frame.allow = 'fullscreen; autoplay; gamepad; clipboard-write; screen-wake-lock' + (g.allow ? '; ' + g.allow : '');
     frame.setAttribute('allowfullscreen', '');
-    stage.append(frame);
+    stage.prepend(frame);
     frame.addEventListener('load', () => { try { frame.contentWindow.focus(); } catch (e) {} tellFrame(); });
     setPlaying(id);
   };
-  const waitFor = (text) => { stage.insertAdjacentHTML('beforeend', `<div class="wait" id="waitBox"><div><div class="spinner"></div><b>${esc(text)}</b><p style="color:var(--dim)">Hang tight, this only takes a moment.</p></div></div>`); };
+  const waitFor = (html) => { $('#waitBox')?.remove(); stage.insertAdjacentHTML('beforeend', `<div class="wait" id="waitBox"><div>${html}</div></div>`); };
+  const spinWait = (text) => waitFor(`<div class="spinner"></div><b>${esc(text)}</b><p style="color:var(--dim)">Hang tight, this only takes a moment.</p>`);
 
-  // Full screen. iPhone Safari has no Fullscreen API for anything but
-  // video, so there (or whenever the real API fails) the stage is pinned
-  // over the whole window instead ("pseudo" full screen).
-  const nativeFs = () => document.fullscreenElement || document.webkitFullscreenElement;
-  const isFull = () => !!nativeFs() || stage.classList.contains('pseudo-fs');
-  const tellFrame = () => frame?.contentWindow?.postMessage({ gamoria: 'fs', on: isFull() }, location.origin);
-  const enterPseudo = () => {
-    if (stage.classList.contains('pseudo-fs')) return;
-    stage.classList.add('pseudo-fs'); document.documentElement.classList.add('pfs-lock');
-    if (!$('#pfsExit', stage)) {
+  // Full screen (see FS above).
+  const tellFrame = () => frame?.contentWindow?.postMessage({ gamoria: 'fs', on: FS.on }, location.origin);
+  const onFs = (on) => {
+    if (on && !$('#pfsExit', stage)) {
       stage.insertAdjacentHTML('beforeend', `<button class="pfs-exit" id="pfsExit" aria-label="Exit full screen">${ic('x')}</button>`);
-      $('#pfsExit', stage).onclick = (e) => { e.stopPropagation(); exitFull(); };
-    }
-    scrollTo(0, 0); tellFrame();
+      $('#pfsExit', stage).onclick = (e) => { e.stopPropagation(); FS.exit(); };
+    } else if (!on) $('#pfsExit', stage)?.remove();
+    tellFrame();
   };
-  const exitPseudo = () => {
-    if (!stage.classList.contains('pseudo-fs')) return;
-    stage.classList.remove('pseudo-fs'); document.documentElement.classList.remove('pfs-lock');
-    $('#pfsExit', stage)?.remove(); tellFrame();
-  };
-  const exitFull = () => {
-    if (nativeFs()) { try { (document.exitFullscreen || document.webkitExitFullscreen)?.call(document)?.catch?.(() => {}); } catch (e) {} }
-    exitPseudo();
-  };
-  const enterFull = async () => {
-    if (isFull()) return;
-    const req = stage.requestFullscreen || stage.webkitRequestFullscreen;
-    let ok = false;
-    if (req) {
-      // Some browsers leave the request hanging; don't wait forever.
-      try { await Promise.race([req.call(stage), new Promise((r) => setTimeout(r, 1200))]); ok = !!nativeFs(); } catch (e) {}
-      if (ok && g.orientation === 'landscape') await screen.orientation?.lock?.('landscape').catch(() => {});
-    }
-    if (!ok) enterPseudo();
-  };
-  const onFsChange = () => { if (!nativeFs()) { try { screen.orientation?.unlock?.(); } catch (e) {} } tellFrame(); };
-  document.addEventListener('fullscreenchange', onFsChange); document.addEventListener('webkitfullscreenchange', onFsChange);
-  const onKey = (e) => { if (e.key === 'Escape' && stage.classList.contains('pseudo-fs')) exitPseudo(); };
-  addEventListener('keydown', onKey);
-
+  FS.listeners.add(onFs); FS.attach(stage);
   const goFull = async () => {
     if (!frame) launch();
-    await enterFull();
+    await FS.enter(g.orientation);
     frame?.focus();
   };
-  $('#launch').onclick = () => { if (matchMedia('(max-width: 860px), (pointer: coarse) and (max-height: 600px)').matches) goFull(); else launch(); };
-  $('#fsBtn').onclick = () => { if (isFull()) exitFull(); else goFull(); };
+  $('#launch') && ($('#launch').onclick = () => { if (matchMedia('(max-width: 860px), (pointer: coarse) and (max-height: 600px)').matches) goFull(); else launch(); });
+  $('#fsBtn').onclick = () => { if (FS.on) FS.exit(); else goFull(); };
   $('#reloadBtn').onclick = () => { if (frame) launch(); };
+  if ($('#aiBtn')) $('#aiBtn').onclick = () => {
+    const ready = rivalsReady(Date.now(), id);
+    const m = modal(`<h2>Play a rival</h2><p class="sub">${RIVAL_NOTE}</p><div class="pick-list">${ready.length ? ready.map((r) => rivalRow(r, { badge: false })).join('') : '<div class="empty-state">No rivals are up for this game right now. A new line-up comes every 15 minutes.</div>'}</div>`, 'wide');
+    m.addEventListener('click', (e) => { if (e.target.closest('.urow.ai a')) closeModal(); });
+  };
 
-  if (match) {
-    $('#launch').remove();
-    if (g.id === 'yoddha' && match.role === 'guest' && !match.code) waitFor(`Waiting for ${match.opponent.displayName} to open the arena…`);
-    else launch();
+  const startMatch = () => {
+    $('#vsSlot').innerHTML = vsbar(match); $('#chalBtn')?.remove();
     $('#leaveMatch').onclick = () => { sock.emit('match:leave', { id: match.id }); S.match = null; go(`/play/${id}`, true); };
+  };
+  if (match) {
+    startMatch();
+    if (g.id === 'yoddha' && match.role === 'guest' && !match.code) spinWait(`Waiting for ${match.opponent.displayName} to open the arena…`);
+    else launch();
   }
+
+  // Waiting on a challenge this player sent: the game page is already open
+  // (in full screen) so the match can start the moment the rival accepts.
+  if (waiting) {
+    const u = waiting.user;
+    waitFor(`<div class="chal-wait">${av(u, 'lg', false)}<b>Challenge sent to ${esc(u.displayName)}</b><p style="color:var(--dim)">The match starts as soon as they accept.</p><div class="wbar"><i id="wBar"></i></div><button class="btn sm ghost" id="wCancel">${ic('x')} Cancel challenge</button></div>`);
+    const since = waiting.at;
+    const tick = setInterval(() => { const b = $('#wBar'); if (!b) return clearInterval(tick); b.style.transform = `scaleX(${Math.max(0, 1 - (Date.now() - since) / 60e3)})`; }, 250);
+    $('#wCancel').onclick = () => { cancelPending(); rerender(); };
+    if (g.id === 'yoddha') { if (waiting.id) launch(); else waiting.onSent = () => { if (waiting && !frame) launch(); }; }
+    else setPlaying(id);
+  }
+  // The rival accepted: start here, without reloading the page.
+  onMatchHere = (m) => {
+    if (!waiting || m.game !== id) return false;
+    match = m; waiting = null;
+    history.replaceState({}, '', `/play/${id}?match=${m.id}`);
+    startMatch();
+    $('#waitBox')?.remove();
+    if (g.id === 'yoddha' && m.role === 'host' && frame) { if (waitCode) sock.emit('match:relay', { id: m.id, data: { code: waitCode } }); }
+    else launch();
+    frame?.focus();
+    return true;
+  };
+  // The rival declined, didn't answer, or the challenge failed.
+  onPending = () => { if (waiting) rerender(); };
 
   onRelay = (data) => {
     if (!match) return;
@@ -771,8 +954,11 @@ async function pagePlay(main, stale, id) {
     if (!frame || e.source !== frame.contentWindow || e.origin !== location.origin) return;
     const d = e.data; if (!d || typeof d !== 'object' || !d.gamoria) return;
     if (d.gamoria === 'fs-managed') { stage.classList.add('fs-managed'); return; }
-    if (d.gamoria === 'fullscreen') { const want = d.on ?? !isFull(); if (want) goFull(); else exitFull(); return; }
-    if (d.gamoria === 'room' && match && match.role === 'host') sock.emit('match:relay', { id: match.id, data: { code: d.code } });
+    if (d.gamoria === 'fullscreen') { const want = d.on ?? !FS.on; if (want) goFull(); else FS.exit(); return; }
+    if (d.gamoria === 'room') {
+      if (match && match.role === 'host') sock.emit('match:relay', { id: match.id, data: { code: d.code } });
+      else if (waiting) waitCode = d.code;
+    }
     if (d.gamoria === 'progress' && match) {
       sock.emit('match:relay', { id: match.id, data: { progress: { score: d.score, done: !!d.done, text: d.text } } });
       const el = $('#vsMe'); if (el) el.textContent = g.id === 'glassbreaker' ? fmt(d.score) + (d.done ? ' · done' : '') : d.text || '';
@@ -792,10 +978,10 @@ async function pagePlay(main, stale, id) {
   addEventListener('message', onMsg);
   S.cleanup = () => {
     removeEventListener('message', onMsg);
-    exitFull();
-    document.removeEventListener('fullscreenchange', onFsChange); document.removeEventListener('webkitfullscreenchange', onFsChange);
-    removeEventListener('keydown', onKey);
+    FS.listeners.delete(onFs); FS.detach(stage);
     setPlaying(null);
+    // Leaving the page while waiting gives up the challenge.
+    if (waiting && S.pending === waiting && location.pathname !== `/play/${id}`) cancelPending();
     if (S.match && match && S.match.id === match.id) { sock.emit('match:leave', { id: match.id }); S.match = null; }
   };
 }

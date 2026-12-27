@@ -4,13 +4,14 @@ A multiplayer game platform. Visitors play games in the browser on desktop or mo
 
 Games listed now:
 
-- **YODDHA – Rise of Legends**: 3D fighting game (from the Yodhha repository) with online 1v1 battles.
+- **KiteVerse – Fly · Fight · Catch**: kite fighting with real kite physics (campaign, tournament, Friend Battle rooms), a Sky Map where you travel to wild kites and catch them in camera AR, nearby players, and a realistic kite simulator. Built from the ARGames repository.
+- **YODDHA – Rise of Legends**: 3D fighting game (from the Yodhha repository) with online 1v1 battles and Rann Bhoomi, a battle royale for up to 100 warriors on a real-world map (offline against CPU warriors, or online rooms with friends).
 - **GLASS BREAKER – Neon Runner**: neon 3D endless runner (a web port of the ShadowPlay Android game): smash glass by tapping, swipe to dodge. Single player.
 - **ORBIX – Shatter Everything**: arcade glass brick-breaker with a 90-second live Versus race.
 
 ## Features
 
-- Home page with a featured-games carousel, live stats (online now, registered players, games played, total points, games today), **Player of the Day** and **Player of the Month**, top players and a live activity feed.
+- Home page with a featured-games carousel, **Player of the Day** and **Player of the Month**, and the games.
 - Leaderboards per game or overall, for today, this week, this month or all time.
 - Accounts: sign up with a username and password, or play as a guest (a guest can later pick a username and password and keep everything). Profiles with avatar, colour, bio, best scores and recent games.
 - Social: follow and unfollow players, follower and following lists, and a list of who is online and what they are playing.
@@ -18,6 +19,10 @@ Games listed now:
 - Challenges: invite an online player to a multiplayer game. They get 60 seconds to accept, then both are taken into the match.
   - Yoddha: the challenger's game opens an online room and the site passes the room code to the other player, who joins it automatically.
   - ORBIX: both players get the same levels and see each other's score live. Highest score after 90 seconds wins.
+- **AI rivals** (`public/js/rivals.js`): 50 computer players with Indian names that anyone can play at any time. They carry an **AI** badge everywhere and are never counted as players online, put on the real leaderboards or sent invites.
+  - Where: an "AI rivals · ready to play" panel beside every page, an **AI rivals** tab on Players, AI rivals in the Challenge window, a **Play an AI rival** button and a "today" panel on the KiteVerse and YODDHA pages, and a separate board on the Leaderboard.
+  - Who is ready to play changes every 15 minutes. Their board of scores to beat changes every day (India time). Both are worked out from the time, so every visitor sees the same rivals and nothing is stored.
+  - Playing one opens the game against the computer, named after the rival: a KiteVerse kite duel at their skill (`?rival=&rskill=&rav=&rstyle=`), or a YODDHA Quick fight at their difficulty, or Rann Bhoomi with them among the bots (`?ai=quick|br&rival=&diff=`, handled in `games/yoddha/src/gamoria.js`). Your result scores like any game against the computer.
 
 ## How it is built
 
@@ -78,15 +83,76 @@ public/              the website (served as-is)
   js/app.js          single-page app: pages, chat, invites, game embedding
   js/backend.js      Firebase data layer
   js/games.js        the game catalogue: add an entry here to list a new game
+  js/rivals.js       AI rivals: the roster, the 15-minute line-up and the daily board
   css/app.css        styles (desktop and mobile)
   vendor/firebase.js Firebase JS SDK bundle (rebuild with: npm install && npm run build:vendor)
-  games/yoddha/      YODDHA, plus src/gamoria.js, the platform bridge
+  games/yoddha/      YODDHA (copied from the Yodhha repository), plus src/gamoria.js, the platform bridge
+                     (scores for fights and Rann Bhoomi, challenge rooms) and the full-screen handover in src/main.js
+  games/kiteverse/   KiteVerse: the web build of the ARGames repository (do not edit here, see below)
   games/glassbreaker/ ORBIX
   games/glassrunner/ GLASS BREAKER, ported from the Android app: src/ mirrors the Kotlin packages,
                      src/gfx.js stands in for android.graphics, src/gamoria.js reports scores
 firestore.rules      Firestore security rules
 firebase.json        Hosting, rules and emulator settings
 ```
+
+## Updating YODDHA from its repository
+
+`public/games/yoddha/` is a copy of the Yodhha repository's `index.html`, `manifest.webmanifest`, `icons/` and `src/`. To update it, copy those over and keep the Gamoria changes below:
+
+- `src/gamoria.js` (only here): scores, challenge rooms and the player's name. A fight scores up to 19,000 points; a Rann Bhoomi battle scores 300 + 350 per defeat + 60 per warrior outlasted + 2,500 for a win (×1.2 in online rooms, at most 19,000), and a battle you leave early is not scored.
+- `index.html`: one extra line, `<script type="module" src="./src/gamoria.js"></script>`, after the `main.js` script.
+- `src/main.js`: the full-screen handover to the site (`inGamoria`, `siteFs`, and the `{ gamoria: 'fs' }` listener).
+- `vendor/peerjs/` is a local copy of PeerJS for online play.
+- **Changes made here first.** Copy these back to the Yodhha repository before the next update, or they will be overwritten:
+  - Aiming scope in Rann Bhoomi (`src/br_view.js`, `src/br_sim.js`, `src/br_ui.js`, `index.html`): hold the right mouse button or V (LT on a gamepad, the Aim button on touch) for a zoomed view with a crosshair, the names and distances of enemies you can see, and the path of a throw. The middle mouse button is now the heavy attack.
+  - Vehicles every 100 to 700 m of road at random (`VEHICLE_GAP` in `src/br_vehicles.js`; real metres, so 40 to 280 game units).
+  - Settings → Change keys and Move touch buttons (`src/keys.js`, `src/controls_ui.js`, `src/input.js`), saved in the browser with the other settings.
+  - Up to 100 warriors, with 100 as the default (`src/br_rules.js`, `src/br_view.js` draws only the nearest ones, `src/br_net.js` sends far ones less often).
+
+## Updating KiteVerse from its repository
+
+`public/games/kiteverse/` is the built web app from the ARGames repository (Vite + TypeScript), so don't edit it here. In ARGames, run:
+
+```bash
+npm run build:gamoria -- ../gamoria
+```
+
+This builds the game and replaces `public/games/kiteverse/` in the Gamoria checkout given (here `../gamoria`).
+
+Inside Gamoria (the page opens it with `?embed=1&name=…`):
+
+- **Scores** go to the site through `src/platform.ts`, up to 20,000 a round, with at most one every 4.5 s:
+  - battles and campaign levels: the battle score, mode `story`, or `solo` for Free Flight
+  - Sky Arena duels: the score + 1,500 for a win, mode `solo`
+  - Friend Battles: the score + 1,000 for a win, mode `online`
+  - catching a wild kite: 500, plus up to 4,000 for rarity, 1,000 for a new Dex entry and 200 for a first-throw catch, mode `solo`
+  - simulator flights: skill score × 50 + 100 per ring + 500 for a passed lesson, mode `practice`
+- The Gamoria player's name fills in KiteVerse's first-run name box.
+- The game's offline service worker is not registered.
+- The game frame is allowed the camera (AR and fingertip tracking), location (Sky Map) and motion sensors (tilt steering and the 360° sky), through the `allow` field in `games.js`.
+
+KiteVerse keeps its own data in the same Firebase project, through an anonymous sign-in that is separate from the Gamoria account:
+
+- `kiteNearby`: opt-in nearby players
+- `kiteInbox`: battle challenges between them
+- `kiteCatches`: caught wild kites, so a kite vanishes for everyone
+
+Their rules are the KiteVerse section of `firestore.rules`. Documents carry an `expireAt` field: add a TTL policy on `expireAt` for each of the three collections (Firestore → TTL) so old ones are deleted.
+
+## Search engines (SEO)
+
+Every public address has its own HTML file with its own title, description, share picture, structured data and text. `tools/build-pages.mjs` writes them; `firebase deploy` runs it first, or run it yourself:
+
+```bash
+npm run build:pages
+```
+
+- Edit the words in `tools/seo-content.mjs`, never in `public/pages/` (generated). In `public/index.html`, the parts between `<!--seo-->`, `<!--start-->` and `<!--page-->` markers are generated too.
+- It also writes `sitemap.xml`, `robots.txt`, `404.html`, and the rewrites and canonical `Link` headers in `firebase.json`.
+- A new game in `games.js` gets a page from its catalogue entry; add its own text under `/play/<id>` when you can.
+- Chat, player profiles and unknown games are marked `noindex`.
+- `tools/og-images.cjs` draws the link-preview pictures in `public/img/og/`.
 
 ## Adding a game
 
