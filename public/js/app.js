@@ -446,6 +446,7 @@ async function route(soft) {
   closeMenus(); if (!soft) closeModal();
   S.cleanup?.(); S.cleanup = null; onPresence = onActivity = onDM = onRelay = onMatchEnd = onMatchHere = onPending = null;
   const path = location.pathname;
+  syncPage(path);
   if (!path.startsWith('/play/')) FS.exit();
   const main = $('#main');
   $('#shell').classList.remove('wide');
@@ -462,6 +463,26 @@ async function route(soft) {
   main.innerHTML = `<div class="empty-state" style="padding:80px 20px"><div class="big">🕹️</div><h2 class="display">404 – Level not found</h2><p><a class="btn primary" href="/">Back home</a></p></div>`;
 }
 addEventListener('popstate', () => route());
+
+// Each public page is its own HTML file (tools/build-pages.mjs). When the app moves to another
+// page, take the title, search tags and the text under the game from that page's file.
+const PAGE_TAGS = ['meta[name="description"]', 'link[rel="canonical"]', 'meta[name="robots"]', 'meta[property="og:title"]', 'meta[property="og:description"]', 'meta[property="og:url"]', 'meta[property="og:image"]'];
+let pageDocPath = location.pathname;
+const pageDocs = {};
+async function syncPage(path) {
+  if (path === pageDocPath) return;
+  pageDocPath = path;
+  const old = $('#pageInfo'); if (old) old.hidden = true;
+  try {
+    const html = await (pageDocs[path] ||= fetch(path).then((r) => { if (!r.ok) throw new Error(r.status); return r.text(); }));
+    if (pageDocPath !== path) return;
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    document.title = doc.title;
+    for (const q of PAGE_TAGS) { $(q)?.remove(); const t = doc.querySelector(q); if (t) document.head.append(t); }
+    $('#pageInfo')?.remove();
+    const now = doc.querySelector('#pageInfo'); if (now) $('.foot').before(now);
+  } catch (e) { delete pageDocs[path]; }
+}
 
 document.addEventListener('click', (e) => {
   const t = e.target;
@@ -493,7 +514,7 @@ document.addEventListener('click', (e) => {
 // ------------------------------------------------------------------ pages
 function gameCard(g, live = true) {
   return `<article class="gcard" style="--ac:${g.accent}">
-    <a class="cover" href="/play/${g.id}" aria-label="Play ${esc(g.name)}"><img src="${g.cover}" alt="" loading="lazy">
+    <a class="cover" href="/play/${g.id}" aria-label="Play ${esc(g.name)}"><img src="${g.cover}" alt="${esc(g.name)} – ${esc(g.genre)} game" loading="lazy">
       ${g.multiplayer ? '<span class="mp">MULTIPLAYER</span>' : ''}
       <span class="play-ov"><span>${ic('play')}</span></span></a>
     <div class="body"><h3>${esc(g.name)}<small>${esc(g.genre)}</small></h3><p>${esc(g.tagline)}</p>
@@ -545,7 +566,7 @@ async function pageHome(main, stale) {
   S.stats = stats;
   main.innerHTML = `
     <section class="hero" id="hero">
-      ${games.map((g, i) => `<div class="hero-slide ${i ? '' : 'on'}"><img src="${g.cover}" alt=""></div>`).join('')}
+      ${games.map((g, i) => `<div class="hero-slide ${i ? '' : 'on'}"><img src="${g.cover}" alt="${esc(g.name)} – ${esc(g.genre)} game"></div>`).join('')}
       <div class="hero-body" id="heroBody"></div>
       <div class="hero-dots">${games.map((g, i) => `<button class="${i ? '' : 'on'}" data-slide="${i}" aria-label="Show ${esc(g.name)}"></button>`).join('')}</div>
     </section>
@@ -563,7 +584,7 @@ async function pageHome(main, stale) {
     $$('[data-slide]', main).forEach((s, k) => s.classList.toggle('on', k === idx));
     const champ = hl.champions[g.id];
     $('#heroBody').style.setProperty('--hero-c', g.accent);
-    $('#heroBody').innerHTML = `<span class="eyebrow">${ic('fire')} ${esc(g.genre)}</span><h1>${esc(g.name)}<small>${esc(g.subtitle.toUpperCase())}</small></h1><p>${esc(g.tagline)}${champ ? ` Record: <b>${fmt(champ.score)}</b> by ${esc(champ.user.displayName)}.` : ''}</p>
+    $('#heroBody').innerHTML = `<span class="eyebrow">${ic('fire')} ${esc(g.genre)}</span><h2>${esc(g.name)}<small>${esc(g.subtitle.toUpperCase())}</small></h2><p>${esc(g.tagline)}${champ ? ` Record: <b>${fmt(champ.score)}</b> by ${esc(champ.user.displayName)}.` : ''}</p>
       <div class="row"><a class="btn primary lg" href="/play/${g.id}">${ic('play')} Play now</a>${g.multiplayer ? `<button class="btn lg" data-act="invite" data-game="${g.id}">${ic('sword')} Challenge a friend</button>` : ''}</div>`;
   };
   show(0);

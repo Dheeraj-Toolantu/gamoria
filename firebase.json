@@ -1,35 +1,78 @@
 {
   "hosting": {
     "public": "public",
+    "predeploy": [
+      "node tools/build-pages.mjs"
+    ],
     "cleanUrls": false,
     "rewrites": [
       {
         "source": "/games",
-        "destination": "/index.html"
-      },
-      {
-        "source": "/play/**",
-        "destination": "/index.html"
+        "destination": "/pages/games.html"
       },
       {
         "source": "/leaderboard",
-        "destination": "/index.html"
+        "destination": "/pages/leaderboard.html"
       },
       {
         "source": "/players",
-        "destination": "/index.html"
+        "destination": "/pages/players.html"
+      },
+      {
+        "source": "/play/kiteverse",
+        "destination": "/pages/play-kiteverse.html"
+      },
+      {
+        "source": "/play/yoddha",
+        "destination": "/pages/play-yoddha.html"
+      },
+      {
+        "source": "/play/glassrunner",
+        "destination": "/pages/play-glassrunner.html"
+      },
+      {
+        "source": "/play/glassbreaker",
+        "destination": "/pages/play-glassbreaker.html"
+      },
+      {
+        "source": "/ar-games",
+        "destination": "/pages/ar-games.html"
+      },
+      {
+        "source": "/multiplayer-games",
+        "destination": "/pages/multiplayer-games.html"
+      },
+      {
+        "source": "/blog",
+        "destination": "/pages/blog.html"
+      },
+      {
+        "source": "/blog/how-to-play-ar-kite-game",
+        "destination": "/pages/blog-how-to-play-ar-kite-game.html"
+      },
+      {
+        "source": "/blog/kiteverse-tips",
+        "destination": "/pages/blog-kiteverse-tips.html"
+      },
+      {
+        "source": "/blog/kiteverse-photo-finish",
+        "destination": "/pages/blog-kiteverse-photo-finish.html"
+      },
+      {
+        "source": "/play/**",
+        "destination": "/pages/app.html"
       },
       {
         "source": "/u/**",
-        "destination": "/index.html"
+        "destination": "/pages/app.html"
       },
       {
         "source": "/chat",
-        "destination": "/index.html"
+        "destination": "/pages/app.html"
       },
       {
         "source": "/chat/**",
-        "destination": "/index.html"
+        "destination": "/pages/app.html"
       }
     ],
     "headers": [
@@ -57,6 +100,42 @@
           {
             "key": "Cache-Control",
             "value": "public, max-age=86400"
+          }
+        ]
+      },
+      {
+        "source": "/games/kiteverse/index.html",
+        "headers": [
+          {
+            "key": "Link",
+            "value": "<https://www.gamoria.in/play/kiteverse>; rel=\"canonical\""
+          }
+        ]
+      },
+      {
+        "source": "/games/yoddha/index.html",
+        "headers": [
+          {
+            "key": "Link",
+            "value": "<https://www.gamoria.in/play/yoddha>; rel=\"canonical\""
+          }
+        ]
+      },
+      {
+        "source": "/games/glassrunner/index.html",
+        "headers": [
+          {
+            "key": "Link",
+            "value": "<https://www.gamoria.in/play/glassrunner>; rel=\"canonical\""
+          }
+        ]
+      },
+      {
+        "source": "/games/glassbreaker/index.html",
+        "headers": [
+          {
+            "key": "Link",
+            "value": "<https://www.gamoria.in/play/glassbreaker>; rel=\"canonical\""
           }
         ]
       }

@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#07060f">
+<!--seo-->
+<title>ORBIX: Free Brick Breaker Game With Live Versus | Gamoria</title>
+<meta name="description" content="A glass brick breaker with combos up to x5, fireballs and multi-ball. Play free in your browser, or race a friend in a live 90-second Versus duel.">
+<link rel="canonical" href="https://www.gamoria.in/play/glassbreaker">
+<meta name="robots" content="index,follow,max-image-preview:large">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Gamoria">
+<meta property="og:title" content="ORBIX: Free Brick Breaker Game With Live Versus | Gamoria">
+<meta property="og:description" content="A glass brick breaker with combos up to x5, fireballs and multi-ball. Play free in your browser, or race a friend in a live 90-second Versus duel.">
+<meta property="og:url" content="https://www.gamoria.in/play/glassbreaker">
+<meta property="og:image" content="https://www.gamoria.in/img/og/glassbreaker.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://www.gamoria.in/#org","name":"Gamoria","url":"https://www.gamoria.in/","logo":"https://www.gamoria.in/img/icons/icon-512.png","sameAs":["https://www.youtube.com/channel/UCcjW_zy4D1a2WWfNAWzi_xQ"]},{"@type":["VideoGame","WebApplication"],"name":"ORBIX","alternateName":"ORBIX – Shatter Everything","url":"https://www.gamoria.in/play/glassbreaker","image":"https://www.gamoria.in/img/og/glassbreaker.jpg","description":"A glass brick breaker with combos up to x5, fireballs and multi-ball. Play free in your browser, or race a friend in a live 90-second Versus duel.","genre":["Brick breaker","Arcade"],"playMode":["SinglePlayer","MultiPlayer"],"applicationCategory":"GameApplication","gamePlatform":["Web browser","Mobile browser"],"operatingSystem":"Any","publisher":{"@id":"https://www.gamoria.in/#org"},"offers":{"@type":"Offer","price":"0","priceCurrency":"INR"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://www.gamoria.in/"},{"@type":"ListItem","position":2,"name":"Games","item":"https://www.gamoria.in/games"},{"@type":"ListItem","position":3,"name":"ORBIX","item":"https://www.gamoria.in/play/glassbreaker"}]}]}</script>
+<!--/seo-->
+<link rel="icon" href="/img/logo.svg" type="image/svg+xml">
+<link rel="icon" href="/img/icons/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="icon" href="/img/icons/favicon-16.png" type="image/png" sizes="16x16">
+<link rel="apple-touch-icon" href="/img/icons/apple-touch-icon.png" sizes="180x180">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Gamoria">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="/manifest.webmanifest?v=2">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Exo+2:wght@400;500;600;700;800&family=Orbitron:wght@600;700;800;900&display=swap" rel="stylesheet">
+<style>
+/* Page loader: inline so it shows before the stylesheet and fonts arrive. */
+#loader{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 40%,#1b1240 0%,#07060f 70%);color:#f3f0ff;font:600 13px/1.4 system-ui,sans-serif;transition:opacity .5s ease,visibility .5s}
+#loader.done{opacity:0;visibility:hidden}
+#loader .ld{display:flex;flex-direction:column;align-items:center;gap:22px}
+#loader .ring{position:relative;width:132px;height:132px}
+#loader .ring svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+#loader .hex{fill:none;stroke:url(#ldg);stroke-width:4;stroke-linejoin:round;stroke-dasharray:60 190;animation:ldDash 1.6s linear infinite;filter:drop-shadow(0 0 8px #7a3cff)}
+#loader .hex2{fill:none;stroke:rgba(160,140,255,.18);stroke-width:4;stroke-linejoin:round}
+#loader .orbit{animation:ldSpin 2.4s linear infinite;transform-origin:66px 66px}
+#loader .ring svg.pad{inset:auto;left:50%;top:50%;width:78px;height:78px;margin:-39px 0 0 -39px;animation:ldBob 1.2s ease-in-out infinite}
+#loader .pad .b{animation:ldBlink 1.2s infinite}
+#loader .pad .b2{animation-delay:.3s}#loader .pad .b3{animation-delay:.6s}#loader .pad .b4{animation-delay:.9s}
+#loader .title{font:900 20px/1 Orbitron,system-ui,sans-serif;letter-spacing:.32em;background:linear-gradient(90deg,#4fd8ff,#7a3cff,#ff3d7f,#4fd8ff);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:ldShine 3s linear infinite;padding-left:.32em}
+#loader .bar{width:220px;height:6px;border-radius:6px;background:rgba(160,140,255,.16);overflow:hidden}
+#loader .bar i{display:block;height:100%;width:8%;border-radius:6px;background:linear-gradient(90deg,#4fd8ff,#7a3cff,#ff3d7f);box-shadow:0 0 12px #7a3cff;transition:width .4s ease}
+#loader .msg{color:#a59fc7;letter-spacing:.12em;text-transform:uppercase;font-size:11px;min-height:16px}
+@keyframes ldDash{to{stroke-dashoffset:-250}}
+@keyframes ldSpin{to{transform:rotate(360deg)}}
+@keyframes ldBob{50%{transform:translateY(-5px) rotate(-4deg)}}
+@keyframes ldBlink{0%,100%{opacity:.35}20%{opacity:1}}
+@keyframes ldShine{to{background-position:300% 0}}
+@media (prefers-reduced-motion:reduce){#loader *{animation-duration:6s!important}}
+</style>
+<link rel="stylesheet" href="/css/app.css">
+<noscript><style>#loader{display:none}</style></noscript>
+</head>
+<body>
+<div id="loader" role="status" aria-live="polite" aria-label="Loading Gamoria">
+  <div class="ld">
+    <div class="ring">
+      <svg viewBox="0 0 132 132" aria-hidden="true">
+        <defs><linearGradient id="ldg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4fd8ff"/><stop offset=".5" stop-color="#7a3cff"/><stop offset="1" stop-color="#ff3d7f"/></linearGradient></defs>
+        <path class="hex2" d="M66 8 116 37v58L66 124 16 95V37Z"/>
+        <path class="hex" d="M66 8 116 37v58L66 124 16 95V37Z"/>
+        <g class="orbit"><circle cx="66" cy="2" r="4" fill="#4fd8ff"/><circle cx="66" cy="130" r="3" fill="#ff3d7f"/></g>
+      </svg>
+      <svg class="pad" viewBox="0 0 64 64" aria-hidden="true">
+        <path d="M18 18h28c8 0 13 6 14 14l2 13c1 6-6 10-11 5l-6-6H19l-6 6c-5 5-12 1-11-5l2-13c1-8 6-14 14-14Z" fill="#15122b" stroke="url(#ldg)" stroke-width="3" stroke-linejoin="round"/>
+        <path d="M20 26v10M15 31h10" stroke="#f3f0ff" stroke-width="3" stroke-linecap="round"/>
+        <circle class="b" cx="44" cy="26" r="2.6" fill="#4fd8ff"/><circle class="b b2" cx="50" cy="31" r="2.6" fill="#ff3d7f"/>
+        <circle class="b b3" cx="44" cy="36" r="2.6" fill="#ffd23f"/><circle class="b b4" cx="38" cy="31" r="2.6" fill="#7a3cff"/>
+      </svg>
+    </div>
+    <div class="title">GAMORIA</div>
+    <div class="bar"><i id="ldBar"></i></div>
+    <div class="msg" id="ldMsg">Loading</div>
+  </div>
+</div>
+<div class="bgfx" aria-hidden="true"><i></i><i></i><i></i></div>
+
+<header class="head">
+  <a class="brand" href="/" aria-label="Gamoria home">
+    <svg viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4fd8ff"/><stop offset=".5" stop-color="#7a3cff"/><stop offset="1" stop-color="#ff3d7f"/></linearGradient></defs><path d="M24 3 42 13.5v21L24 45 6 34.5v-21Z" fill="none" stroke="url(#lg)" stroke-width="3.5" stroke-linejoin="round"/><path d="M31 18.5a9 9 0 1 0 1.6 8.5H24" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <b>GAMORIA</b>
+  </a>
+  <nav class="nav" id="nav"></nav>
+  <div class="grow"></div>
+  <a class="online-pill" href="/players" title="Players online now"><i class="dot pulse"></i><span id="onlineCount">–</span><span class="lbl">online</span></a>
+  <div style="position:relative"><button class="icon-btn" id="bellBtn" aria-label="Notifications"></button></div>
+  <div style="position:relative" id="meSlot"></div>
+</header>
+
+<div class="shell" id="shell">
+  <main id="main" tabindex="-1"><!--start-->
+<div class="page-h"><h1>ORBIX</h1><p>Smash glass walls, chain combos, chase the high score.</p></div>
+<!--/start--></main>
+  <aside class="side" id="side"></aside>
+</div>
+<!--page-->
+<section class="page-info" id="pageInfo" data-path="/play/glassbreaker"><h2 class="info-title">ORBIX: a free brick breaker made of glass</h2>
+<p>ORBIX takes the classic brick breaker and makes every brick glass. Steer the paddle, keep the ball alive and shatter wall after wall.</p>
+<h3>How to play</h3><ul><li>Move the mouse, drag a finger or use the arrow keys to steer. Click, tap or press Space to launch.</li><li>Clear glass breaks in one hit, tinted takes two, reinforced takes three. Steel frames never break.</li><li>Break panes back to back before the ball returns to your paddle to raise the combo, up to x5.</li><li>Catch power-ups: multi-ball, wide paddle, fireball, slow and extra life.</li></ul>
+<h3>90-second Versus</h3><p>Challenge a friend who is online. You both get the same levels and see each other's score live. The highest score after 90 seconds wins.</p>
+<p>Like breaking glass? <a href="/play/glassrunner">GLASS BREAKER</a> turns it into a 3D runner.</p>
+<h2>Questions</h2>
+<details><summary>Can I play ORBIX against a friend?</summary><p>Yes. Sign in or play as a guest, then use Challenge to invite someone who is online.</p></details>
+<details><summary>Can I play it on a phone?</summary><p>Yes. Drag your finger to steer and tap to launch.</p></details></section>
+<!--/page-->
+<footer class="foot"><nav class="foot-links" aria-label="Site links"><a href="/games">All games</a><a href="/ar-games" target="_self">AR games</a><a href="/multiplayer-games" target="_self">Multiplayer games</a><a href="/play/kiteverse">KiteVerse</a><a href="/play/yoddha">YODDHA</a><a href="/play/glassrunner">GLASS BREAKER</a><a href="/play/glassbreaker">ORBIX</a><a href="/leaderboard">Leaderboard</a><a href="/blog" target="_self">Blog</a><a href="https://www.youtube.com/channel/UCcjW_zy4D1a2WWfNAWzi_xQ" target="_blank" rel="noopener">YouTube</a></nav><b>GAMORIA</b> · Play. Compete. Connect.</footer>
+<nav class="tabbar" id="tabbar"></nav>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<div id="modalRoot"></div>
+
+<script>setTimeout(function(){var l=document.getElementById("loader");if(l)l.classList.add("done")},20000)</script>
+<script type="module" src="/js/app.js"></script>
+</body>
+</html>

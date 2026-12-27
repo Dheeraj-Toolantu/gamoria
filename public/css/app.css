@@ -148,8 +148,8 @@ main { min-height: 60vh; }
 .hero-slide::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(7, 6, 15, 0.95) 0%, rgba(7, 6, 15, 0.6) 45%, transparent 75%), linear-gradient(0deg, rgba(7, 6, 15, 0.85), transparent 50%); }
 .hero-body { padding: clamp(22px, 4vw, 48px); max-width: 620px; }
 .eyebrow { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 999px; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.15); font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; margin-bottom: 14px; }
-.hero h1 { font-family: var(--font-display); font-weight: 900; font-size: clamp(34px, 6vw, 68px); letter-spacing: 0.04em; line-height: 0.95; }
-.hero h1 small { display: block; font-size: 0.38em; letter-spacing: 0.3em; margin-top: 10px; color: var(--hero-c, var(--cyan)); }
+.hero h2 { font-family: var(--font-display); font-weight: 900; font-size: clamp(34px, 6vw, 68px); letter-spacing: 0.04em; line-height: 0.95; }
+.hero h2 small { display: block; font-size: 0.38em; letter-spacing: 0.3em; margin-top: 10px; color: var(--hero-c, var(--cyan)); }
 .hero p { color: #d8d3f3; font-size: clamp(15px, 1.6vw, 18px); margin: 14px 0 22px; max-width: 520px; }
 .hero .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .hero-dots { position: absolute; right: 24px; bottom: 24px; display: flex; gap: 8px; }
@@ -541,3 +541,31 @@ html.pfs-lock .score-pop { z-index: 330; }
 .at-home .online-pill { display: none; }
 .bot-mark { font-size: 12px; margin-left: 3px; vertical-align: 1px; }
 .urow .nm b .bot-mark { display: inline; font-size: 12px; color: inherit; overflow: visible; }
+
+/* ---------- text pages, and the text under the app (tools/build-pages.mjs) */
+.page-info { max-width: 1000px; margin: 12px auto 0; padding: 28px clamp(18px, 4vw, 36px) 32px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); font-size: 16px; line-height: 1.65; }
+.page-info p, .page-info li { color: #cfc9ec; }
+.page-info b { color: var(--ink); }
+.page-info .info-title { font-family: var(--font-display); font-size: clamp(21px, 3vw, 32px); letter-spacing: 0.02em; margin-bottom: 14px; }
+.page-info h2:not(.info-title) { font-size: 21px; margin: 28px 0 8px; }
+.page-info h3 { font-size: 17px; margin: 20px 0 6px; }
+.page-info ul, .page-info ol { padding-left: 22px; }
+.page-info li { margin: 6px 0; }
+.page-info a:not(.btn) { color: var(--cyan); text-decoration: underline; text-underline-offset: 3px; }
+.page-info figure { float: right; width: 210px; margin: 0 0 16px 24px; }
+.page-info figure img { width: 100%; height: auto; border-radius: 16px; border: 1px solid var(--line2); }
+.page-info figcaption, .page-info .fine, .page-info .crumbs { font-size: 13px; color: var(--dim); }
+.page-info .lead { font-size: 18px; color: var(--ink); }
+.page-info details { clear: both; border-top: 1px solid var(--line); padding: 12px 0; }
+.page-info summary { cursor: pointer; font-weight: 700; }
+.page-info table { width: 100%; border-collapse: collapse; margin: 18px 0; }
+.page-info th, .page-info td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.info-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 4px 24px; }
+.page-info .posts a { display: block; text-decoration: none; border: 1px solid var(--line2); border-radius: var(--r); padding: 4px 18px 6px; margin: 14px 0; }
+.page-info .posts h2 { margin-top: 12px; }
+body.plain .page-info { max-width: 800px; margin: 28px auto; }
+.foot-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 18px; margin-bottom: 16px; }
+.foot-links a { color: var(--dim); padding: 6px 2px; }
+.foot-links a:hover { color: var(--ink); }
+@media (max-width: 860px) { .page-info { margin-left: 14px; margin-right: 14px; } body.plain .page-info { margin: 16px 14px; } }
+@media (max-width: 480px) { .page-info figure { float: none; width: 190px; margin: 0 auto 18px; } }

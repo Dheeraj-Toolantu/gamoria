@@ -135,6 +135,20 @@ KiteVerse keeps its own data in the same Firebase project, through an anonymous 
 
 Their rules are the KiteVerse section of `firestore.rules`. Documents carry an `expireAt` field: add a TTL policy on `expireAt` for each of the three collections (Firestore → TTL) so old ones are deleted.
 
+## Search engines (SEO)
+
+Every public address has its own HTML file with its own title, description, share picture, structured data and text. `tools/build-pages.mjs` writes them; `firebase deploy` runs it first, or run it yourself:
+
+```bash
+npm run build:pages
+```
+
+- Edit the words in `tools/seo-content.mjs`, never in `public/pages/` (generated). In `public/index.html`, the parts between `<!--seo-->`, `<!--start-->` and `<!--page-->` markers are generated too.
+- It also writes `sitemap.xml`, `robots.txt`, `404.html`, and the rewrites and canonical `Link` headers in `firebase.json`.
+- A new game in `games.js` gets a page from its catalogue entry; add its own text under `/play/<id>` when you can.
+- Chat, player profiles and unknown games are marked `noindex`.
+- `tools/og-images.cjs` draws the link-preview pictures in `public/img/og/`.
+
 ## Adding a game
 
 1. Put the game under `public/games/<id>/`.
