@@ -685,8 +685,8 @@ export class BRView {
     $('#brHpN').textContent = Math.ceil(P.hp);
     const SG = SIGNATURES[P.defId] || SIGNATURES.suryaveer, full = P.astra >= ASTRA_MAX;
     $('#brAstra i').style.width = Math.min(100, P.astra / ASTRA_MAX * 100) + '%'; $('#brAstra').classList.toggle('full', full);
-    const sk = `${P.spCd > 0 ? Math.ceil(P.spCd) : 'ready'}|${full}|${!!sim.flight4(P)}|${keyName('p1', 'special')}${keyName('p1', 'ult')}${keyName('br', 'aim')}`;
-    if (sk !== this.lastSk) { this.lastSk = sk; $('#brSkills').innerHTML = `<span class="${P.spCd > 0 ? '' : 'ok'}">${kbd('Special', 'p1', 'special')}${esc(SG.special.name)}${P.spCd > 0 ? ` <i>${Math.ceil(P.spCd)}s</i>` : ''}</span><span class="${full ? 'ok astra' : ''}">${kbd('Astra', 'p1', 'ult')}${esc(SG.astra.name)}${full ? '' : ` <i>${Math.floor(P.astra)}%</i>`}</span>` + (sim.flight4(P) ? `<span class="ok">${kbd('Aim', 'br', 'aim')}Aim</span>` : ''); }
+    const sk = `${P.spCd > 0 ? Math.ceil(P.spCd) : 'ready'}|${full}|${P.ride != null}|${!!sim.flight4(P)}|${keyName('p1', 'special')}${keyName('p1', 'ult')}${keyName('br', 'aim')}`;
+    if (sk !== this.lastSk) { this.lastSk = sk; $('#brSkills').innerHTML = `<span class="${P.spCd > 0 ? '' : 'ok'}">${kbd('Special', 'p1', 'special')}${esc(SG.special.name)}${P.spCd > 0 ? ` <i>${Math.ceil(P.spCd)}s</i>` : ''}</span><span class="${full ? 'ok astra' : ''}">${kbd('Astra', 'p1', 'ult')}${esc(SG.astra.name)}${full ? '' : ` <i>${Math.floor(P.astra)}%</i>`}</span>` + (isTouch ? '' : P.ride != null ? `<span class="ok">${kbd('', 'br', 'use')}Get off</span>` : sim.flight4(P) ? `<span class="ok">${kbd('Aim', 'br', 'aim')}Aim</span>` : ''); }
     const buffs = []; if (P.armour) buffs.push(`<span style="color:${TIER[ITEM[P.armour.id].tier].color}">${icon('armour')}${Math.round(ITEM[P.armour.id].armour * 100)}%</span>`);
     if (P.wards.fire > 0) buffs.push(`<span style="color:#ff8a3a">${icon('ward')}${Math.ceil(P.wards.fire)}s</span>`); if (P.wards.thunder > 0) buffs.push(`<span style="color:#c9a6ff">${icon('ward')}${Math.ceil(P.wards.thunder)}s</span>`);
     for (const k in P.perks) buffs.push(`<span title="${k}">${icon('scroll')}</span>`);
@@ -704,8 +704,8 @@ export class BRView {
     const u = this.useTarget(); let prompt = '';
     if (P.state === 'plane') prompt = `${kbd('Jump', 'p1', 'jump')} Jump from the vimana`;
     else if (u?.loot) { const d = itemLine(u.loot.item.id); prompt = `${kbd('Use', 'br', 'use')} <b style="color:${d.tier.color}">${esc(d.name)}</b> <small style="color:${d.tier.color}">${d.tier.name}</small><br><small>${esc(d.desc)}</small>`; }
-    else if (u?.unride) { const v = this.sim.vehicles[P.ride]; prompt = `${kbd('Get off', 'br', 'use')} Get off the ${esc(VEHICLES[v?.kind]?.name || 'ride')}<br><small>${Math.round(Math.hypot(P.vx, P.vz) * 3.6)} km/h · faster on roads</small>`; }
-    else if (u?.veh) prompt = `${kbd('Ride', 'br', 'use')} Ride the <b>${esc(VEHICLES[u.veh.kind].name)}</b><br><small>${VEHICLES[u.veh.kind].enclosed ? 'Takes half the damage; rams warriors' : VEHICLES[u.veh.kind].ram ? 'Fast on roads; a hit knocks you off' : 'Quiet and quick on roads; a hit knocks you off'}</small>`;
+    else if (u?.unride) prompt = ''; // riding: nothing over the road (the way off is in the skills line and on the touch button)
+    else if (u?.veh) prompt = isTouch ? '' : `${kbd('Ride', 'br', 'use')} Ride the <b>${esc(VEHICLES[u.veh.kind].name)}</b><br><small>${VEHICLES[u.veh.kind].enclosed ? 'Takes half the damage; rams warriors' : VEHICLES[u.veh.kind].ram ? 'Fast on roads; a hit knocks you off' : 'Quiet and quick on roads; a hit knocks you off'}</small>`;
     else if (u?.obj) prompt = `${kbd('Use', 'br', 'use')} ${esc(objLabel(u.obj, sim))}`;
     if (P.channel) prompt = `<div class="brBar"><i style="width:${Math.min(100, P.channel.t / P.channel.dur * 100)}%"></i></div>${esc({ lookout: 'Scouting', forge: 'Forging', agni: 'Holding the Agni flame', herbs: 'Gathering herbs' }[P.channel.type] || '')}…`;
     if (P.act?.type === 'heal') prompt = `<div class="brBar"><i style="width:${Math.min(100, P.act.t / P.act.dur * 100)}%"></i></div>Healing…`;

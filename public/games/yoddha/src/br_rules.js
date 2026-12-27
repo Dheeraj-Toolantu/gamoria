@@ -163,6 +163,10 @@ export const CHAINS = {
   fists: ['jabR', 'frontKick', 'roundhouse'], sword: ['slashR', 'overhead', 'spinSlash'], gada: ['overhead', 'sweep', 'slam'],
   bhala: ['thrust', 'sweep', 'thrust'], staff: ['slashR', 'sweep', 'spinSlash'], bow: ['bowShot'], chakra: ['cast'],
 };
+// Players last longer than CPU warriors: the share of each blow that a player takes, by who struck it.
+// The barrier and deep water always do full damage. `gang` is how many CPU warriors may go for one
+// player at a time; `stunGap` and `downGap` are the seconds before they can stagger or floor them again.
+export const PLAYER_GUARD = { bot: 0.22, boss: 0.5, human: 0.5, gang: 2, stunGap: 0.8, downGap: 4 };
 export const COMBO_MULT = [1, 1.12, 1.5];
 
 // Each warrior keeps their Quick fight Special (U, cooldown) and Astra (I, needs a full meter, filled by

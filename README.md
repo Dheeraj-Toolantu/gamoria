@@ -108,6 +108,8 @@ firebase.json        Hosting, rules and emulator settings
   - Aiming scope in Rann Bhoomi (`src/br_view.js`, `src/br_sim.js`, `src/br_ui.js`, `index.html`): hold the right mouse button or V (LT on a gamepad, the Aim button on touch) for a zoomed view with a crosshair, the names and distances of enemies you can see, and the path of a throw. The middle mouse button is now the heavy attack.
   - Vehicles every 100 to 700 m of road at random (`VEHICLE_GAP` in `src/br_vehicles.js`; real metres, so 40 to 280 game units).
   - Settings → Change keys and Move touch buttons (`src/keys.js`, `src/controls_ui.js`, `src/input.js`), saved in the browser with the other settings.
+  - Players take about a fifth of the damage from CPU warriors and half from other players, and at most two CPU warriors go for one player at a time (`PLAYER_GUARD` in `src/br_rules.js`).
+  - A clearer battle screen: small counters, weapons in the top-left corner on touch, no speed or "Get off" box while riding.
   - Up to 100 warriors, with 100 as the default (`src/br_rules.js`, `src/br_view.js` draws only the nearest ones, `src/br_net.js` sends far ones less often).
 
 ## Updating KiteVerse from its repository
