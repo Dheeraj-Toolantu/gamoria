@@ -1,14 +1,16 @@
-// Rideable vehicles for Rann Bhoomi: bicycles, tricycles, Luna mopeds and cars parked along the
-// roads. Shared by the map generator (placement), the simulation (riding physics, ramming) and the
-// view (models). Speeds are metres per second; on foot a warrior runs at 6.8.
+// Rideable chariots for Rann Bhoomi, standing along the roads: a quick one-horse chariot, a fast
+// two-horse war chariot and a slow, strong elephant chariot. Shared by the map generator (placement),
+// the simulation (riding, ramming) and the view (models). Speeds are metres per second; on foot a
+// warrior runs at 6.8.
 import { RD, Z } from './br_mapgen.js';
 import { makeRng } from './net.js';
 
+// r: size of the chariot; front/fr: how far ahead of the rider the animals stand and their size.
+// armour: the share of a blow the rider takes (such riders are not knocked off). seat: hip height.
 export const VEHICLES = {
-  cycle: { name: 'Bicycle', max: 11, acc: 5.5, brake: 9, turn: 2.8, r: 0.65, off: 0.82, seat: 0.98, two: true, ram: 0, pedal: true },
-  tricycle: { name: 'Tricycle', max: 8.5, acc: 4.6, brake: 9, turn: 2.4, r: 0.85, off: 0.84, seat: 0.92, ram: 0, pedal: true },
-  luna: { name: 'Luna moped', max: 15.5, acc: 7.5, brake: 11, turn: 2.4, r: 0.75, off: 0.72, seat: 0.86, two: true, ram: 0.9 },
-  car: { name: 'Car', max: 21, acc: 8.5, brake: 13, turn: 1.75, r: 1.25, off: 0.6, seat: 0.5, ram: 1.6, armour: 0.5, enclosed: true },
+  ekka: { name: 'Horse chariot', note: 'Quick; a hit knocks you off', max: 15.5, acc: 6, brake: 10, turn: 2.2, r: 0.95, front: 3.4, fr: 0.95, off: 0.78, seat: 1.94, ram: 0.9, cam: 3 },
+  rath: { name: 'Two-horse chariot', note: 'The fastest; takes half the damage and rams warriors', max: 21, acc: 7, brake: 12, turn: 1.7, r: 1.2, front: 3.5, fr: 1.25, off: 0.68, seat: 2.0, ram: 1.6, armour: 0.5, cam: 3.6 },
+  gajrath: { name: 'Elephant chariot', note: 'Slow but very strong; takes a third of the damage', max: 10.5, acc: 3.4, brake: 7, turn: 1.3, r: 1.4, front: 4, fr: 1.35, off: 0.9, seat: 2.38, ram: 2.8, armour: 0.33, ramAt: 4, cam: 5.5 },
 };
 export const VEHICLE_KINDS = Object.keys(VEHICLES);
 export const MAX_RIDE_SPEED = 22;
@@ -16,8 +18,8 @@ export const MAX_RIDE_SPEED = 22;
 // One vehicle every 100 to 700 metres of real road, at random. The battlefield is drawn smaller than
 // the real map (5 km becomes 2 km), so that is `scale` times as many game units.
 export const VEHICLE_GAP = [100, 700];
-// Parked along the road edges, more cars on the big roads and more cycles in the lanes. The same seed
-// gives the same vehicles on every device, whatever its graphics quality.
+// Standing along the road edges, more war chariots on the big roads and more one-horse ones
+// in the lanes. The same seed gives the same chariots on every device, whatever its graphics quality.
 export function placeVehicles(map, seed, scale = 0.4) {
   const R = makeRng(seed ^ 0x7e11), out = [], gap = () => (VEHICLE_GAP[0] + R() * (VEHICLE_GAP[1] - VEHICLE_GAP[0])) * scale;
   const free = (x, z, r) => {
@@ -37,11 +39,11 @@ export function placeVehicles(map, seed, scale = 0.4) {
   // Park one at distance `s` along that line, on either side of the road. False where the spot is taken.
   const park = (s) => {
     const { r, ax, az, dx, dz, from } = legAt(s), t = s - from, first = R() < 0.5 ? 1 : -1, off = r.w / 2 - 0.4, big = r.cls !== 'local', q = R();
-    const kind = big ? (q < 0.42 ? 'car' : q < 0.72 ? 'luna' : q < 0.92 ? 'cycle' : 'tricycle') : (q < 0.15 ? 'car' : q < 0.45 ? 'luna' : q < 0.88 ? 'cycle' : 'tricycle');
+    const kind = big ? (q < 0.42 ? 'rath' : q < 0.8 ? 'ekka' : 'gajrath') : (q < 0.2 ? 'rath' : q < 0.82 ? 'ekka' : 'gajrath'), way = R() < 0.5 ? 1 : -1, K = VEHICLES[kind];
     for (const side of [first, -first]) {
       const x = ax + dx * t - dz * off * side, z = az + dz * t + dx * off * side, k = map.idx(x, z);
-      if (k < 0 || !map.road[k] || map.road[k] === RD.BRIDGE || !free(x, z, kind === 'car' ? 2 : 1)) continue;
-      return out.push({ id: out.length, kind, x, z, rot: Math.atan2(dx, dz) + (R() < 0.5 ? Math.PI : 0) + (R() - 0.5) * 0.3, tint: Math.floor(R() * 6) });
+      if (k < 0 || !map.road[k] || map.road[k] === RD.BRIDGE || !free(x, z, 1) || !free(x + dx * way * K.front, z + dz * way * K.front, 1) || map.road[map.idx(x + dx * way * K.front, z + dz * way * K.front)] === RD.BRIDGE) continue; // room for the animals too
+      return out.push({ id: out.length, kind, x, z, rot: Math.atan2(dx * way, dz * way) + (R() - 0.5) * 0.16, tint: Math.floor(R() * 6) });
     }
     return false;
   };

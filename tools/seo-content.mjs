@@ -75,7 +75,7 @@ export const APP_PAGES = {
     heading: 'YODDHA: a free 3D fighting game online',
     body: `<p>YODDHA: Rise of Legends is a 3D fighting game that runs in your browser. Chain light and heavy combos, block, parry, dodge, and finish with a cinematic ultimate.</p>
 <h3>Six warriors</h3><ul><li><b>Dhanurdhar</b>, the archer who controls the distance</li><li><b>Vajra</b>, the heavy mace-wielder</li><li><b>Twinblade</b>, fast and always attacking</li><li><b>Suryaveer</b>, the balanced solar spear guardian</li><li><b>Vayurakshak</b>, a wind warrior who rules the air</li><li><b>Chhayaketu</b>, the shadow trickster</li></ul>
-<h3>Rann Bhoomi: battle royale on a real map</h3><p>Choose a place on the world map and the game turns it into a fantasy battlefield for up to 100 warriors. Find weapons, enter houses, ride bicycles, mopeds and cars, and outlast everyone as the barrier closes. Play against the computer, or open a room for friends.</p>
+<h3>Rann Bhoomi: battle royale on a real map</h3><p>Choose a place on the world map and the game turns it into a fantasy battlefield for up to 100 warriors. Find weapons, enter houses, ride horse and elephant chariots, and outlast everyone as the barrier closes. Play against the computer, or open a room for friends.</p>
 <h3>Controls</h3><p>On a keyboard: WASD to move, J light, K heavy, L block, Shift dodge, Space jump, U special, I ultimate. In Rann Bhoomi, hold the right mouse button or V to aim through a scope that marks the enemies you can see. You can change every key in Settings. Touch and gamepad work too, and you can move the touch buttons. On a phone, turn it sideways.</p>
 <p>Looking for more to play together? See our ${s('/multiplayer-games', 'online multiplayer games')}.</p>`,
     faq: [

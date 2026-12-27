@@ -405,10 +405,12 @@ export class BRSim {
     this.dropItem(pr.item, x, z, true);
   }
   // ---------------------------------------------------------------- riding
-  vehicleNear(p, r = 2.6) { let best = null, bd = r; for (const v of this.vehicles) { if (v.rider) continue; const d = Math.hypot(v.x - p.x, v.z - p.z); if (d < bd) { bd = d; best = v; } } return best; }
+  vehicleNear(p, r = 2.6) { let best = null, bd = r; for (const v of this.vehicles) { if (v.rider) continue; const d = this.rideDist(v, p); if (d < bd) { bd = d; best = v; } } return best; }
+  // How far a warrior is from a chariot, counting the animals in front of it.
+  rideDist(v, p) { const sn = Math.sin(v.yaw), c = Math.cos(v.yaw), dx = p.x - v.x, dz = p.z - v.z, t = clamp(dx * sn + dz * c, 0, VEHICLES[v.kind].front); return Math.hypot(dx - sn * t, dz - c * t); }
   mount(p, vid) {
     const v = this.vehicles[vid]; if (!v || v.rider || !p.alive || p.state !== 'ground' || p.ride != null || p.act || p.swim) return false;
-    if (Math.hypot(v.x - p.x, v.z - p.z) > 3.2) return false;
+    if (this.rideDist(v, p) > 3.2) return false;
     v.rider = p.id; p.ride = v.id; p.blocking = false; p.x = v.x; p.z = v.z; p.yaw = v.yaw; p.vx = p.vz = 0; v.speed = 0; v.moveT = this.t;
     this.ev('ride', { pid: p.id, vid: v.id, kind: v.kind, on: 1 }); return true;
   }
@@ -432,16 +434,18 @@ export class BRSim {
     const k0 = map.idx(v.x, v.z), onRoad = k0 >= 0 && map.road[k0] > 0, surf = onRoad ? 1 : K.off;
     let target = 0;
     if (ml > 0.15 && p.stun <= 0) {
-      const want = Math.atan2(mx, mz), d = wrap(want - v.yaw), turnK = K.pedal || K.two ? 1 : Math.min(1, 0.25 + Math.abs(v.speed) / 4);
+      const want = Math.atan2(mx, mz), d = wrap(want - v.yaw), turnK = Math.min(1, 0.4 + Math.abs(v.speed) / 5);
       v.yaw = wrap(v.yaw + clamp(d, -K.turn * dt * turnK, K.turn * dt * turnK));
       target = K.max * surf * ml * (Math.abs(d) > 1.6 ? 0.25 : 1 - Math.abs(d) * 0.25);
     }
     const a = target > v.speed ? K.acc : K.brake * (target === 0 ? 0.6 : 1);
     v.speed += clamp(target - v.speed, -a * dt, a * dt);
     const nx = v.x + Math.sin(v.yaw) * v.speed * dt, nz = v.z + Math.cos(v.yaw) * v.speed * dt;
-    if (map.deep(nx, nz) || map.zoneAt(nx, nz) === Z.EXCLUDED || (K.enclosed && this.homes?.at(nx, nz, 0.6))) { v.speed = 0; }
+    const sn = Math.sin(v.yaw), cs = Math.cos(v.yaw), hx = nx + sn * K.front, hz = nz + cs * K.front; // where the animals are
+    const shut = (x, z) => map.deep(x, z) || map.zoneAt(x, z) === Z.EXCLUDED || !!this.homes?.at(x, z, 0.6);
+    if (shut(nx, nz) || (shut(hx, hz) && !shut(v.x + sn * K.front, v.z + cs * K.front))) { v.speed = 0; }
     else {
-      const pos = { x: nx, z: nz }; this.collide(pos, K.r);
+      const pos = { x: nx, z: nz }, head = { x: hx, z: hz }; this.collide(head, K.fr); pos.x += head.x - hx; pos.z += head.z - hz; this.collide(pos, K.r);
       const pushed = Math.hypot(pos.x - nx, pos.z - nz); if (pushed > 0.02) { if (v.speed > 9) this.ev('crash', { x: pos.x, z: pos.z, pid: p.id }); v.speed *= pushed > 0.15 ? 0.3 : 0.85; }
       v.x = pos.x; v.z = pos.z;
     }
@@ -449,7 +453,7 @@ export class BRSim {
     p.x = v.x; p.z = v.z; p.yaw = v.yaw; p.vx = Math.sin(v.yaw) * v.speed; p.vz = Math.cos(v.yaw) * v.speed;
     p.ground = map.ground(p.x, p.z); p.y = p.ground; p.vy = 0; p.swim = false;
     const zone = map.zoneAt(p.x, p.z); p.inForest = zone === Z.FOREST; p.sanct = zone === Z.SANCT;
-    if (!p.act) p.st = Math.min(p.maxSt, p.st + (K.pedal ? 6 : 18) * dt);
+    if (!p.act) p.st = Math.min(p.maxSt, p.st + 18 * dt);
     if (I.jump) { I.jump = false; }
     if (!this.authority && !p.local) return;
     this.stepActions(p, dt, false);
@@ -458,15 +462,16 @@ export class BRSim {
       this.ram(p, v, K);
     }
   }
-  // A moped or car at speed knocks warriors down.
+  // A chariot at speed knocks warriors down.
   ram(p, v, K) {
-    if (!K.ram || v.speed < 7) return;
+    if (!K.ram || v.speed < (K.ramAt || 7)) return;
+    const hx = v.x + Math.sin(v.yaw) * K.front, hz = v.z + Math.cos(v.yaw) * K.front;
     for (const o of this.players) {
       if (o === p || !o.alive || o.state !== 'ground' || o.ride != null) continue;
-      if (Math.hypot(o.x - v.x, o.z - v.z) > K.r + 0.7) continue;
+      if (Math.hypot(o.x - v.x, o.z - v.z) > K.r + 0.7 && Math.hypot(o.x - hx, o.z - hz) > K.fr + 0.9) continue;
       if ((o.ramT || 0) > this.t) continue; o.ramT = this.t + 1.2;
       this.hit(p, o, v.speed * K.ram, { knock: 8, down: true, big: true, unblockable: true, fam: 'ram' });
-      v.speed *= K.enclosed ? 0.75 : 0.45;
+      v.speed *= K.armour ? 0.75 : 0.5;
     }
   }
   // Vehicles ridden by online players follow them (their own device steers).
@@ -563,9 +568,9 @@ export class BRSim {
     // Walls protect: no blow, blast or beam passes between the inside of a house and the outside
     // (projectiles are stopped by the walls themselves as they fly).
     if (att && att !== def && !o.proj && (this.homes?.at(att.x, att.z, 0.2) || this.homes?.at(def.x, def.z, 0.2)) && this.wallBetween(att.x, att.z, def.x, def.z)) { this.ev('wallBlock', { pid: att.id, x: def.x, z: def.z }); return 'wall'; }
-    if (def.ride != null) { // riders: a car's body takes half; anyone on a cycle or moped is knocked off
+    if (def.ride != null) { // riders: a strong chariot takes much of the blow; from a one-horse chariot they are knocked off
       const v = this.vehicles[def.ride], K = v && VEHICLES[v.kind];
-      if (K?.enclosed) dmg *= K.armour; else if (K) { this.dismount(def, true); o = { ...o, down: true }; }
+      if (K?.armour) dmg *= K.armour; else if (K) { this.dismount(def, true); o = { ...o, down: true }; }
     }
     if (def.sanct || att?.sanct) { this.ev('msg', { pid: att?.id, msg: 'Sanctuary: no fighting here', quiet: true }); return; }
     if (def.iframes > 0) { this.ev('dodged', { pid: def.id }); return; }
