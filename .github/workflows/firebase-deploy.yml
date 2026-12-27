@@ -1,0 +1,67 @@
+# Deploys Gamoria to Firebase Hosting (project gamoria-in).
+#  - Every push to the main branch goes live at https://gamoria-in.web.app.
+#  - Every pull request from this repository gets a preview link (a temporary
+#    Hosting channel that expires after 7 days), posted on the pull request.
+#  - Actions → Firebase deploy → Run workflow deploys by hand; tick
+#    "Also deploy Firestore rules" when firestore.rules changed.
+#
+# Needs one repository secret (Settings → Secrets and variables → Actions):
+#   FIREBASE_SERVICE_ACCOUNT – the JSON key of a service account that may deploy
+#   to gamoria-in (for example firebase-adminsdk-…@gamoria-in.iam.gserviceaccount.com).
+name: Firebase deploy
+on:
+  push:
+    # The repository's default branch (and main, should it be renamed).
+    branches: [claude/loving-mccarthy-ute87y, main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      rules:
+        description: Also deploy Firestore rules
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  checks: write
+  pull-requests: write
+concurrency:
+  group: firebase-${{ github.event_name == 'pull_request' && github.head_ref || 'live' }}
+  cancel-in-progress: false
+jobs:
+  hosting:
+    runs-on: ubuntu-latest
+    # Pull requests from forks can't read the secret, so they get no preview.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the deploy key is set
+        env:
+          KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::error::Add the FIREBASE_SERVICE_ACCOUNT secret (Settings → Secrets and variables → Actions) to deploy."
+            exit 1
+          fi
+      - uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          projectId: gamoria-in
+          channelId: ${{ github.event_name == 'pull_request' && '' || 'live' }}
+          expires: 7d
+  rules:
+    if: github.event_name == 'workflow_dispatch' && inputs.rules
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Deploy Firestore rules
+        env:
+          KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          printf '%s' "$KEY" > "$RUNNER_TEMP/key.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/key.json"
+          npx --yes firebase-tools@13 deploy --only firestore:rules --project gamoria-in --non-interactive
+          rm -f "$RUNNER_TEMP/key.json"
