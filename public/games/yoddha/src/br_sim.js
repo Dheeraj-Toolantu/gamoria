@@ -9,7 +9,7 @@ import { makeRng } from './net.js';
 import { Z, RD } from './br_mapgen.js';
 import { HomeIndex, navThrough } from './br_house.js';
 import { VEHICLES, MAX_RIDE_SPEED } from './br_vehicles.js';
-import { FAMILIES, ELEMENTS, TIER, ITEM, LOOT_TABLES, LOOT_RULES, TRADES, weaponStats, BOTS, CHAINS, COMBO_MULT, SIGNATURES, ASTRA_MAX } from './br_rules.js';
+import { FAMILIES, ELEMENTS, TIER, ITEM, LOOT_TABLES, LOOT_RULES, TRADES, weaponStats, BOTS, CHAINS, COMBO_MULT, SIGNATURES, ASTRA_MAX, PLAYER_GUARD } from './br_rules.js';
 
 const TAU = Math.PI * 2;
 const wrap = (a) => { while (a > Math.PI) a -= TAU; while (a < -Math.PI) a += TAU; return a; };
@@ -98,6 +98,8 @@ export class BRSim {
     const w = this.weapon(p), s = this.stats(p); if (!w || s.kind !== 'ranged') return null;
     return ITEM[w.id].fam === 'bow' ? { sp: s.proj * (heavy ? 1.25 : 1), g: 9, reach: s.range * (heavy ? 1.2 : 1), y: 1.4, off: 0.8 } : { sp: s.proj, g: 0, reach: s.range, y: 1.4, off: 0.8 };
   }
+  // CPU warriors now going for `o`, apart from `p`.
+  hunters(o, p) { let n = 0; for (const q of this.players) if (q !== p && q.alive && !q.boss && q.ai?.foe === o) n++; return n; }
   crampedAt(x, z) { let n = 0; for (const b of this.boxesNear(x, z)) { const dx = x - b.x, dz = z - b.z, lx = dx * b.c - dz * b.s, lz = dx * b.s + dz * b.c; if (Math.abs(lx) < b.hw + 2.6 && Math.abs(lz) < b.hd + 2.6) n++; } return n >= 2; }
   poiAt(x, z, pad = 0) { for (const p of this.map.pois) if (Math.hypot(p.x - x, p.z - z) < p.r + pad) return p; return null; }
   inSanct(x, z) { return this.map.zoneAt(x, z) === Z.SANCT; }
@@ -593,11 +595,18 @@ export class BRSim {
     if (!def.alive || dmg <= 0) return;
     if (type === 'phys') { const a = (def.armour ? ITEM[def.armour.id].armour : 0) + (def.perks.armour ? 0.08 : 0); dmg *= 1 - a; }
     if ((type === 'fire' && def.wards.fire > 0) || (type === 'thunder' && def.wards.thunder > 0)) dmg *= 0.5;
+    if (def.kind === 'human' && type !== 'zone' && type !== 'drown' && att !== def) {
+      const G = PLAYER_GUARD, cpu = att && att.kind !== 'human'; dmg *= !att || cpu ? (att?.boss ? G.boss : G.bot) : G.human;
+      if (cpu) { // no being held down blow after blow by a crowd
+        if (o.down) { if (this.t - (def.lastDownT ?? -99) < G.downGap) o = { ...o, down: false }; else def.lastDownT = this.t; }
+        if (!o.down) { if (this.t - (def.lastStunT ?? -99) < G.stunGap) o = { ...o, noStun: true }; else def.lastStunT = this.t; }
+      }
+    }
     def.hp -= dmg; if (att) { att.dmg += dmg; def.lastHitBy = att.id; if (att !== def) att.astra = Math.min(ASTRA_MAX, att.astra + dmg * 1.25); }
     if (type !== 'zone' && type !== 'drown') def.astra = Math.min(ASTRA_MAX, def.astra + dmg * 0.55);
     if (def.act?.type === 'heal') { def.act = null; }
     this.cancelChannel(def);
-    if (type !== 'zone' && type !== 'drown') { if (!def.blocking) { def.stun = Math.max(def.stun, o.down ? 0.9 : o.heavyHit ? 0.4 : 0.2); if (o.down && !def.boss) { def.downT = 1.05; def.act = null; } else if (o.down && def.boss) def.stun = 0.45; } this.ev('hit', { pid: def.id, by: att?.id, dmg: Math.round(dmg), x: def.x, y: def.y, z: def.z, el: type, fam: o.fam, down: !!o.down, big: !!(o.down || o.big), heavy: !!(o.heavyHit || o.fin), melee: !!o.melee, combo: o.combo || 0, blocked: !!def.blocking }); }
+    if (type !== 'zone' && type !== 'drown') { if (!def.blocking && !o.noStun) { def.stun = Math.max(def.stun, o.down ? 0.9 : o.heavyHit ? 0.4 : 0.2); if (o.down && !def.boss) { def.downT = 1.05; def.act = null; } else if (o.down && def.boss) def.stun = 0.45; } this.ev('hit', { pid: def.id, by: att?.id, dmg: Math.round(dmg), x: def.x, y: def.y, z: def.z, el: type, fam: o.fam, down: !!o.down, big: !!(o.down || o.big), heavy: !!(o.heavyHit || o.fin), melee: !!o.melee, combo: o.combo || 0, blocked: !!def.blocking }); }
     if (def.hp <= 0) this.kill(def, att || this.players.find((q) => q.id === def.lastHitBy), type);
   }
   kill(p, killer, how) {
@@ -879,7 +888,9 @@ class BotBrain {
       if (p.boss && o.boss) continue;
       const d = Math.hypot(o.x - p.x, o.z - p.z);
       const range = p.boss ? (Math.hypot(o.x - p.home.x, o.z - p.home.z) < p.home.r ? 60 : 0) : o.inForest && !o.act ? 16 : s.zone.stage >= 4 ? 110 : 64; // warriors seek each other out: more fights, less wandering
-      if (d < range && d < fd) { fd = d; foe = o; }
+      if (d >= range || d >= fd) continue;
+      if (o.kind === 'human' && !p.boss && s.hunters(o, p) >= PLAYER_GUARD.gang) continue; // enough of them on that player already
+      fd = d; foe = o;
     }
     if (p.sanct) foe = null;
     this.foe = foe; this.fd = fd;

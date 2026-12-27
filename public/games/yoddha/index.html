@@ -353,7 +353,7 @@ details.brRules summary{cursor:pointer;color:var(--gold);font-weight:700}
 #brScopeInfo b{position:static;display:inline;margin:0;background:none;filter:none}
 .brTag.aimed{color:#fff}.brTag.aimed em{font-style:normal;color:#ffd27a}.brTag.aimed::after{content:'';display:block;margin:3px auto 0;width:0;border:6px solid transparent;border-top-color:#ff3b3b;border-bottom:0;filter:drop-shadow(0 0 2px #000)}
 /* keep the view clear while aiming: the scope shows who you are looking at */
-body.brscope :is(#brFoe,#brLoc,#brArea){opacity:0 !important}body.brscope.brtouch :is(#brInvWrap,#brSkills,#brToast){visibility:hidden}
+body.brscope :is(#brFoe,#brLoc,#brArea){opacity:0 !important}body.brscope.brtouch :is(#brSkills,#brToast){visibility:hidden}
 /* Controls settings */
 .kKey{min-height:40px}.kKey small{opacity:.6}.kKey.wait{border-color:var(--gold);color:var(--gold)}
 #layoutBar{display:none;position:fixed;left:max(12px,env(safe-area-inset-left));top:max(10px,env(safe-area-inset-top));z-index:62;width:min(440px,46vw);padding:10px 14px;text-align:center;border-radius:12px;background:#1a0e10;border:1px solid rgba(242,193,78,.5)}
@@ -467,8 +467,8 @@ details.brRules summary{color:#fff;font-weight:800}
 /* HUD */
 .brStat{font-family:system-ui,sans-serif;font-weight:900;font-size:19px}
 .brStat span,#brZone,#brMapBtn,#brPauseBtn,#brBag,#brFeed div,#brToast div{background:rgba(15,10,60,.72)!important;border:1px solid rgba(255,255,255,.2)!important;border-radius:999px!important;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
-.brStat span{padding:3px 12px}
-#brZone{padding:4px 12px;color:#cfe3ff;font-weight:800}
+.brStat{font-size:13px;gap:6px}.brStat span{padding:2px 9px}
+#brZone{font-size:12px;padding:2px 9px;color:#cfe3ff;font-weight:800}
 #brZone.warn{background:linear-gradient(90deg,#ef4444,#f97316)!important}
 #brPauseBtn,#brMapBtn{padding:5px 14px;font-weight:800}
 #brToast div{border-left:0!important;padding:5px 12px}
@@ -507,13 +507,21 @@ details.brRules summary{color:#fff;font-weight:800}
 body.brtouch #brMini{width:clamp(84px,26vh,150px);height:clamp(84px,26vh,150px)}
 body.brtouch #brMiniWrap{flex-direction:row-reverse;align-items:flex-start}
 body.brtouch #brMapBtn{padding:6px 10px}
-body.brtouch #brFeed{position:fixed;left:max(12px,env(safe-area-inset-left));top:calc(max(10px,env(safe-area-inset-top)) + 72px);align-items:flex-start;font-size:11px}
+body.brtouch #brFeed{position:fixed;left:max(12px,env(safe-area-inset-left));top:calc(max(10px,env(safe-area-inset-top)) + 82px);align-items:flex-start;font-size:10px}body.brtouch #brFeed div:nth-child(n+4){display:none}
+body.brtouch #brToast{top:calc(max(10px,env(safe-area-inset-top)) + 142px);font-size:12px}
 body.brtouch #brBottom{left:calc(max(12px,env(safe-area-inset-left)) + 180px);right:calc(max(12px,env(safe-area-inset-right)) + 300px * var(--bs));transform:none;width:auto;max-width:460px;margin:0 auto}
-body.brtouch #brInvWrap{left:calc(max(12px,env(safe-area-inset-left)) + 180px);right:calc(max(12px,env(safe-area-inset-right)) + 300px * var(--bs));bottom:calc(max(10px,env(safe-area-inset-bottom)) + 84px);top:auto;align-items:center}
-body.brtouch .brSlot{width:64px;padding:3px 3px 5px;font-size:10px}body.brtouch .brSlot .ic{width:20px;height:20px}
-body.brtouch #brBag{font-size:11px;gap:5px;flex-wrap:wrap;justify-content:center}body.brtouch #brBag small{display:none}
+/* weapons and bag: a compact strip in the top-left corner, under the counters, so the middle stays clear */
+body.brtouch #brHud .tl{flex-direction:row;align-items:center;gap:6px}
+body.brtouch #brInvWrap{left:max(12px,env(safe-area-inset-left));right:auto;top:calc(max(10px,env(safe-area-inset-top)) + 28px);bottom:auto;align-items:flex-start;gap:4px}
+body.brtouch #brInv{gap:4px}
+body.brtouch .brSlot{flex-direction:row;width:auto;max-width:112px;gap:4px;padding:3px 7px;border-radius:9px;font-size:10px}body.brtouch .brSlot .ic{width:15px;height:15px}
+body.brtouch .brSlot.on{box-shadow:0 0 0 1.5px var(--tc,#fff)}body.brtouch .brSlot .ammo{position:static;font-size:10px}body.brtouch .brSlot .cd{font-size:13px;border-radius:9px}
+body.brtouch #brBag{font-size:10px;gap:5px;padding:1px 7px}body.brtouch #brBag small{display:none}
 body.brtouch #brSkills{font-size:11px;gap:6px;flex-wrap:wrap}
-body.brtouch #brPrompt{top:34%}
+#brPrompt{top:auto;bottom:calc(max(10px,env(safe-area-inset-bottom)) + 84px);padding:5px 14px;font-size:14px}#brPrompt small{font-size:11px}
+body.brtouch #brPrompt{left:calc(max(12px,env(safe-area-inset-left)) + 180px);right:calc(max(12px,env(safe-area-inset-right)) + 300px * var(--bs));transform:none;width:max-content;max-width:min(300px,40vw);margin:0 auto;padding:4px 12px;font-size:12px}
+body.brtouch #brPrompt br,body.brtouch #brPrompt br + small{display:none}
+@media (max-width:760px){body.brtouch #brLoc{display:none}}
 body.brtouch #brTouch .tb.util{border-color:#9fe0a0}
 body.brtouch #brTouch .tb[data-act=brUse]{display:none}body.brtouch #brTouch .tb[data-act=brUse].ready{display:grid}
 
