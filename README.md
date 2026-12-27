@@ -106,7 +106,7 @@ firebase.json        Hosting, rules and emulator settings
 - `vendor/peerjs/` is a local copy of PeerJS for online play.
 - **Changes made here first.** Copy these back to the Yodhha repository before the next update, or they will be overwritten:
   - Aiming scope in Rann Bhoomi (`src/br_view.js`, `src/br_sim.js`, `src/br_ui.js`, `index.html`): hold the right mouse button or V (LT on a gamepad, the Aim button on touch) for a zoomed view with a crosshair, the names and distances of enemies you can see, and the path of a throw. The middle mouse button is now the heavy attack.
-  - About 40 chariots a map: one every 800 to 2600 m of road at random (`VEHICLE_GAP` in `src/br_vehicles.js`; real metres), at least 110 game units apart (`APART`).
+  - About 40 chariots a map: one every 800 to 2600 m of road at random, further apart in cities with more road (`VEHICLE_GAP` and `CHARIOTS` in `src/br_vehicles.js`; real metres), at least 110 game units apart (`APART`).
   - Chariots in place of the bicycles, tricycles, mopeds and cars: one-horse, two-horse and elephant (`src/br_vehicles.js` for speeds and strength, `src/br_vehicle_models.js` for the animated animals, plus riding in `src/br_sim.js`, `src/br_view.js`, `src/anim.js`, `src/combat.js` and sounds in `src/audio.js`).
   - Settings → Change keys and Move touch buttons (`src/keys.js`, `src/controls_ui.js`, `src/input.js`), saved in the browser with the other settings.
   - Players take about a fifth of the damage from CPU warriors and half from other players, and at most two CPU warriors go for one player at a time (`PLAYER_GUARD` in `src/br_rules.js`).
