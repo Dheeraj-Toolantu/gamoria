@@ -5,7 +5,8 @@ import { byId, ROSTER } from './data.js';
 import { Fighter } from './combat.js';
 import { BRWorld } from './br_world.js';
 import { FAMILIES, ITEM, TIER, ELEMENTS, FEATURE, THEMES, TRADES, weaponStats, LOOT_RULES, SIGNATURES, ASTRA_MAX } from './br_rules.js';
-import { PLANE_Y } from './br_sim.js';
+import { PLANE_Y, lobPitch } from './br_sim.js';
+import { KEYS, keyName } from './keys.js';
 import { Z } from './br_mapgen.js';
 import { itemModel, modelPose, itemTag } from './br_items.js';
 import { VEHICLES } from './br_vehicles.js';
@@ -19,6 +20,9 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 const V = new THREE.Vector3(), V2 = new THREE.Vector3();
 const wrap = (a) => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
 const SIGCOL = { dhanurdhar: 0xff7a1a, vajra: 0xffc070, twinblade: 0x6ad8ff, suryaveer: 0xffd25a, vayurakshak: 0xbff4ff, chhayaketu: 0x9a5cff };
+const ZOOMS = [1.4, 2, 3, 4.5], GLASS = 3; // scope steps; from GLASS on you look through the scope itself
+const PUPPETS = [10, 16, 28]; // warriors drawn at once per detail level (the nearest ones)
+const kbd = (touch, set, act) => `<kbd>${isTouch ? touch : esc(keyName(set, act))}</kbd>`;
 const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 
 // Small line icons per weapon family / item kind (stroke = currentColor).
@@ -69,6 +73,11 @@ export class BRView {
     this.buildPlane(); this.buildLootPool(); this.buildGlider();
     // Lock-on marker under the foe your attacks will snap to.
     this.lockRing = new THREE.Mesh(new THREE.RingGeometry(0.75, 0.95, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff4a4a, transparent: true, opacity: 0.8, depthWrite: false, toneMapped: false })); this.lockRing.renderOrder = 4; this.lockRing.visible = false; this.scene.add(this.lockRing);
+    // Aiming scope: the path of a throw, a ring where it lands, and the current state.
+    this.scope = { on: false, k: 0, zoom: game.save.settings.scopeZoom || 2, tap: false, foe: null, dist: 0 }; this.sight = new Map();
+    this.arc = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(60 * 3), 3)), new THREE.PointsMaterial({ color: 0xffe27a, size: 5, sizeAttenuation: false, transparent: true, opacity: 0.95, depthWrite: false, toneMapped: false })); this.arc.frustumCulled = false; this.arc.visible = false;
+    this.arcRing = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.75, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffe27a, transparent: true, opacity: 0.85, depthWrite: false, depthTest: false, toneMapped: false })); this.arcRing.renderOrder = 6; this.arcRing.visible = false; this.scene.add(this.arc, this.arcRing);
+    game.input.brMode = true;
     this.bindControls();
     this.cam.far = 2600; this.cam.updateProjectionMatrix();
     this.bindHud();
@@ -78,7 +87,7 @@ export class BRView {
     for (const m of this.projMeshes.values()) this.scene.remove(m); this.projMeshes.clear();
     for (const m of this.vehMeshes.values()) this.scene.remove(m); this.vehMeshes.clear();
     for (const d of this.decals) { this.scene.remove(d.m); d.m.geometry.dispose(); d.m.material.dispose(); }
-    this.disposed = true; if (this.g.brStep) this.g.brStep = null; this.cam.fov = 50; this.cam.updateProjectionMatrix(); this.scene.remove(this.plane, this.lootGroup, this.glider, this.lockRing); this.world.dispose(); if (this.g.brStage === this.world) { this.g.brStage = null; this.g.applyGrade?.(); }
+    this.disposed = true; if (this.g.brStep) this.g.brStep = null; this.cam.fov = 50; this.cam.updateProjectionMatrix(); this.scene.remove(this.plane, this.lootGroup, this.glider, this.lockRing, this.arc, this.arcRing); this.arc.geometry.dispose(); this.g.input.brMode = false; $('#brScope').className = ''; document.body.classList.remove('brscope'); this.world.dispose(); if (this.g.brStage === this.world) { this.g.brStage = null; this.g.applyGrade?.(); }
     this.cam.far = 420; this.cam.updateProjectionMatrix();
     this.unbind?.(); document.exitPointerLock?.();
     $('#brLabels').innerHTML = '';
@@ -160,11 +169,19 @@ export class BRView {
   }
   updatePuppets(dt) {
     this.hitstop = Math.max(0, (this.hitstop || 0) - dt);
-    const c = this.focus();
+    // Up to 100 warriors can be close together: draw the nearest, first those in view (and in the
+    // scope), and build at most two new models a frame so a crowd never stalls the game.
+    const c = this.focus(), show = new Set(), near = []; let fresh = 0;
     for (const p of this.sim.players) {
-      const d = Math.hypot(p.x - c.x, p.z - c.z);
+      const pp = this.puppets.get(p.id), d = Math.hypot(p.x - c.x, p.z - c.z);
+      if (p.state === 'plane' || d >= (pp ? 190 : 150) || (p.state === 'dead' && pp && pp.deadT > 8)) continue;
+      const off = Math.abs(wrap(Math.atan2(p.x - c.x, p.z - c.z) - this.camYaw));
+      near.push([p.local ? -1 : (d + 4) * (pp ? 0.85 : 1) * (p.alive ? 1 : 1.5) * (off > 1.1 && d > 12 ? 1.8 : this.scope.on && off < 0.3 ? 0.4 : 1), p.id]);
+    }
+    near.sort((a, b) => a[0] - b[0]); for (const e of near.slice(0, PUPPETS[this.g.q?.detail ?? 1] ?? 16)) show.add(e[1]);
+    for (const p of this.sim.players) {
       let pp = this.puppets.get(p.id);
-      const want = p.state !== 'plane' && d < (pp ? 190 : 150) && !(p.state === 'dead' && pp && pp.deadT > 8);
+      const want = show.has(p.id) && (pp || p.local || fresh++ < 2);
       if (!want) { if (pp) { pp.f.dispose(); this.puppets.delete(p.id); } continue; }
       pp = this.puppet(p); const f = pp.f;
       const rp = this.rpos(p), px = rp.x, pz = rp.z, py = rp.y;
@@ -195,7 +212,7 @@ export class BRView {
       f.react = 'hitH';
       f.pos.set(px, p.state === 'fall' ? 0 : st === 'ride' ? pp.seat - 0.98 * BR_SIZE : Math.max(0, py - ground), pz);
       f.vel.set(p.vx, 0, p.vz); f.yaw = p.yaw;
-      f.hidden = false;
+      f.hidden = !!(p.local && this.scope.on && this.scope.glass && this.scope.k > 0.6 && p.alive); // looking through the scope
       f.animate(this.hitstop > 0 ? dt * 0.08 : dt, f);
       if (A?.type === 'astra' && Math.random() < 0.5) this.g.fx.aura(V.set(px, ground, pz), SIGCOL[p.defId] || 0xffd27a, 2.2, 2);
       f.model.root.position.y += ground;
@@ -393,57 +410,145 @@ export class BRView {
   bindControls() {
     const cv = $('#gl'), on = [];
     const add = (el, ev, fn, o) => { el.addEventListener(ev, fn, o); on.push([el, ev, fn, o]); };
-    this.mouse = { l: false, r: false };
+    this.keys = {}; // keys and mouse buttons held down
     add(cv, 'mousedown', (e) => {
       if (this.g.paused || $('#brMapBig').classList.contains('show')) return;
-      if (document.pointerLockElement !== cv) { if (!isTouch) cv.requestPointerLock?.(); return; }
-      if (e.button === 0) this.mouse.l = true; if (e.button === 2) this.mouse.r = true;
+      if (document.pointerLockElement !== cv) { if (!isTouch) cv.requestPointerLock?.(); if (KEYS.br.aim.includes('Mouse' + e.button)) this.keys['Mouse' + e.button] = true; return; } // the first click takes the mouse; it can already aim
+      e.preventDefault(); this.keys['Mouse' + e.button] = true;
     });
-    add(document, 'mouseup', (e) => { if (e.button === 0) this.mouse.l = false; if (e.button === 2) this.mouse.r = false; });
+    add(document, 'mouseup', (e) => { this.keys['Mouse' + e.button] = false; });
     add(cv, 'contextmenu', (e) => e.preventDefault());
-    add(document, 'mousemove', (e) => { if (document.pointerLockElement !== cv) return; this.lookT = this.t; this.camYaw -= e.movementX * 0.0026; this.camPitch = THREE.MathUtils.clamp(this.camPitch + e.movementY * 0.0022, -0.45, 1.1); });
-    add(cv, 'wheel', (e) => { this.camDist = THREE.MathUtils.clamp(this.camDist + Math.sign(e.deltaY) * 0.8, 4, 14); }, { passive: true });
-    this.keys = {};
+    add(document, 'mousemove', (e) => { if (document.pointerLockElement !== cv) return; this.look(e.movementX * 0.0026, e.movementY * 0.0022); });
+    add(cv, 'wheel', (e) => { if (this.scope.on) { this.zoomScope(e.deltaY < 0 ? 1 : -1); return; } this.camDist = THREE.MathUtils.clamp(this.camDist + Math.sign(e.deltaY) * 0.8, 4, 14); }, { passive: true });
+    add(window, 'blur', () => { this.keys = {}; });
     add(document, 'keydown', (e) => {
       if (e.repeat || e.target.closest?.('input,select,textarea')) return;
       const k = e.code; this.keys[k] = true;
-      if (k === 'KeyM' || k === 'Tab') { e.preventDefault(); this.toggleMap(); }
+      if (KEYS.br.map.includes(k)) { e.preventDefault(); this.toggleMap(); }
       if (k === 'Escape' && $('#brMapBig').classList.contains('show')) this.toggleMap(false);
     });
     add(document, 'keyup', (e) => { this.keys[e.code] = false; });
     // touch look: drag anywhere on the right side that is not a button
     const look = $('#brLook'); let lid = null, lx = 0, ly = 0;
     add(look, 'touchstart', (e) => { for (const t of e.changedTouches) if (lid === null) { lid = t.identifier; lx = t.clientX; ly = t.clientY; } e.preventDefault(); }, { passive: false });
-    add(document, 'touchmove', (e) => { for (const t of e.changedTouches) if (t.identifier === lid) { this.lookT = this.t; this.camYaw -= (t.clientX - lx) * 0.0065; this.camPitch = THREE.MathUtils.clamp(this.camPitch + (t.clientY - ly) * 0.005, -0.45, 1.1); lx = t.clientX; ly = t.clientY; } }, { passive: false });
+    add(document, 'touchmove', (e) => { for (const t of e.changedTouches) if (t.identifier === lid) { this.look((t.clientX - lx) * 0.0065, (t.clientY - ly) * 0.005, true); lx = t.clientX; ly = t.clientY; } }, { passive: false });
     const end = (e) => { for (const t of e.changedTouches) if (t.identifier === lid) lid = null; };
     add(document, 'touchend', end); add(document, 'touchcancel', end);
     add(look, 'pointerdown', (e) => { if (e.pointerType === 'touch') return; lid = 'p'; lx = e.clientX; ly = e.clientY; look.setPointerCapture(e.pointerId); });
-    add(look, 'pointermove', (e) => { if (lid !== 'p') return; this.lookT = this.t; this.camYaw -= (e.clientX - lx) * 0.006; this.camPitch = THREE.MathUtils.clamp(this.camPitch + (e.clientY - ly) * 0.005, -0.45, 1.1); lx = e.clientX; ly = e.clientY; });
+    add(look, 'pointermove', (e) => { if (lid !== 'p') return; this.look((e.clientX - lx) * 0.006, (e.clientY - ly) * 0.005); lx = e.clientX; ly = e.clientY; });
     add(look, 'pointerup', () => { if (lid === 'p') lid = null; });
     $('#brMapBtn').onclick = () => this.toggleMap();
     $('#brMapBig').onclick = (e) => this.mapClick(e);
     this.unbind = () => on.forEach(([el, ev, fn, o]) => el.removeEventListener(ev, fn, o));
+  }
+  // Turn the view. Through the scope it turns slower as it zooms, and on touch slower still over a target.
+  look(dx, dy, touch) {
+    this.lookT = this.t; const Sc = this.scope, k = Sc.on ? (Sc.foe && touch ? 0.55 : 1) / Math.max(1, Sc.zoom * 0.8) : 1;
+    this.camYaw -= dx * k; this.camPitch = THREE.MathUtils.clamp(this.camPitch + dy * k, Sc.on ? -0.9 : -0.45, 1.1);
+  }
+  // ---------------------------------------------------------------- aiming scope
+  // Longer steps only for weapons that shoot; throws and blades stay close.
+  zoomSteps() { const F = this.sim.flight4(this.local); return F && !F.thrown ? ZOOMS : ZOOMS.slice(0, 2); }
+  zoomScope(dir, wrapAround) {
+    const Z4 = this.zoomSteps(), i = Math.max(0, Z4.indexOf(this.scope.zoom)); let n = i + dir;
+    n = wrapAround ? (n + Z4.length) % Z4.length : Math.max(0, Math.min(Z4.length - 1, n)); if (n === i) return;
+    this.scope.zoom = Z4[n]; if (Z4 === ZOOMS) { this.g.save.settings.scopeZoom = Z4[n]; this.g.persist(); } this.g.audio.play('ui');
+  }
+  setScope(on) {
+    const Sc = this.scope, P = this.local; if (Sc.on === on) return; Sc.on = on; Sc.foe = null; this.sight.clear();
+    if (!on) { Sc.tap = false; this.camPitch = THREE.MathUtils.clamp(this.restPitch ?? 0.22, -0.45, 1.1); return; }
+    const Z4 = this.zoomSteps(), own = this.g.save.settings.scopeZoom || 2; Sc.zoom = Z4.includes(own) ? own : Z4[Z4.length - 1];
+    // Open on the nearest foe in sight ahead of you; otherwise look straight ahead.
+    this.restPitch = this.camPitch; let best = null, bs = 1e9;
+    for (const o of this.sim.players) {
+      if (!this.markable(o, 90)) continue; const d = Math.hypot(o.x - P.x, o.z - P.z), da = Math.abs(wrap(Math.atan2(o.x - P.x, o.z - P.z) - this.camYaw)); if (da > 0.45) continue;
+      const sc = da * 60 + d; if (sc < bs && this.sim.canSee(P, o)) { bs = sc; best = o; }
+    }
+    this.camPitch = 0.03;
+    if (best) for (let i = 0; i < 4; i++) { const { o, d } = this.scopePose(), dx = best.x - o.x, dz = best.z - o.z; void d; this.camYaw = Math.atan2(dx, dz); this.camPitch = -Math.atan2(best.y + 1.35 - o.y, Math.hypot(dx, dz)); }
+    this.g.audio.play('ui');
+  }
+  // Foes the scope may mark: alive, on the ground, in range, and not hiding in a forest.
+  markable(o, r) { const P = this.local; if (o === P || !o.alive || o.state !== 'ground') return false; const d = Math.hypot(o.x - P.x, o.z - P.z); return d < r && !(o.inForest && !o.act && d > 16); }
+  // Where the scope camera stands (over the right shoulder, or at the eye through the glass) and looks.
+  scopePose(R) {
+    const P = R || this.local, Sc = this.scope, glass = Sc.glass = Sc.zoom >= GLASS, cp = Math.cos(this.camPitch), sp = Math.sin(this.camPitch), sy = Math.sin(this.camYaw), cy = Math.cos(this.camYaw);
+    const d = this._sd || (this._sd = new THREE.Vector3()), o = this._so || (this._so = new THREE.Vector3()); d.set(sy * cp, -sp, cy * cp);
+    const back = glass ? -0.35 : 3, side = glass ? 0 : 1.05, y = Math.max(this.map.ground(P.x, P.z), P.y) + (glass ? 1.75 : 1.85) * BR_SIZE;
+    o.set(P.x - d.x * back - cy * side, y - d.y * back, P.z - d.z * back + sy * side); o.y = Math.max(o.y, this.map.ground(o.x, o.z) + 0.5);
+    return { o, d };
+  }
+  // What the crosshair is on: the first warrior, wall or piece of ground along the line of sight.
+  scopeRay(max) {
+    const P = this.local, sim = this.sim, { o, d } = this.scopePose(), t0 = Math.max(0, (P.x - o.x) * d.x + (P.z - o.z) * d.z) + 0.8; let end = max + t0;
+    for (let t = t0; t < end; t += 0.35 + t * 0.012) { const x = o.x + d.x * t, y = o.y + d.y * t, z = o.z + d.z * t; if (y < this.map.terrain(x, z) || sim.solidAt(x, z, y)) { end = t; break; } }
+    const h2 = d.x * d.x + d.z * d.z || 1e-6, pad = isTouch || this.g.input.lastDevice !== 'keys' && navigator.getGamepads?.()[0]?.connected ? 0.45 : 0.06; let foe = null, ft = end + 0.6;
+    for (const q of sim.players) {
+      if (q === P || !q.alive || q.state !== 'ground') continue;
+      const t = ((q.x - o.x) * d.x + (q.z - o.z) * d.z) / h2; if (t < t0 || t > ft) continue;
+      if (Math.hypot(o.x + d.x * t - q.x, o.z + d.z * t - q.z) > 0.7 + pad) continue; const y = o.y + d.y * t - q.y; if (y < -0.2 - pad || y > 2.9 + pad) continue;
+      ft = t; foe = q;
+    }
+    const t = foe ? ft : end, at = this._hit || (this._hit = new THREE.Vector3()); at.set(o.x + d.x * t, o.y + d.y * t, o.z + d.z * t);
+    if (foe) { at.y = THREE.MathUtils.clamp(at.y, foe.y + 0.3, foe.y + 1.9); if (pad > 0.1) { at.x = foe.x; at.z = foe.z; } }
+    return { foe, at };
+  }
+  // Aim the warrior at the crosshair, and show the path of a throw.
+  aimScope() {
+    const P = this.local, sim = this.sim, Sc = this.scope, A = P.act, F = sim.flight4(P, A?.type === 'attack' && A.heavy), st = sim.stats(P);
+    const { foe, at } = this.scopeRay(130), yaw = Math.atan2(at.x - P.x, at.z - P.z);
+    const fire = A?.type === 'special' && A.kind === 'fireArrow' ? { sp: 52, g: 4, y: 1.4, off: 0.8, reach: 60 } : F;
+    const dist = Math.hypot(at.x - P.x, at.z - P.z); P.aimYaw = yaw; P.input.aimDist = Math.max(1, dist);
+    P.aimPitch = fire ? lobPitch(dist - fire.off, at.y - (P.y + fire.y), fire.sp, fire.g) : -this.camPitch;
+    Sc.foe = foe; Sc.dist = dist; Sc.reach = F ? F.reach : st.range + 0.5; this.aimTarget = foe; this.lockRing.visible = false;
+    const thrown = F?.thrown && !A; this.arc.visible = this.arcRing.visible = !!thrown; if (!thrown) return;
+    const pos = this.arc.geometry.attributes.position, cp = Math.cos(P.aimPitch), dt = 1 / 30; let x = P.x + Math.sin(yaw) * F.off, y = P.y + F.y, z = P.z + Math.cos(yaw) * F.off, vy = Math.sin(P.aimPitch) * F.sp, n = 0, gone = 0;
+    for (let i = 0; i < 180 && n < 60; i++) {
+      vy -= F.g * dt; x += Math.sin(yaw) * cp * F.sp * dt; y += vy * dt; z += Math.cos(yaw) * cp * F.sp * dt; gone += Math.hypot(cp * F.sp, vy) * dt;
+      if (i % 2 === 1) pos.setXYZ(n++, x, y, z);
+      if (gone > F.reach || y < this.map.terrain(x, z) || sim.solidAt(x, z, y) || (foe && Math.hypot(foe.x - x, foe.z - z) < 0.75 && Math.abs(foe.y + 1.1 - y) < 1.2)) break;
+    }
+    pos.needsUpdate = true; this.arc.geometry.setDrawRange(0, n);
+    this.arcRing.position.set(x, this.map.ground(x, z) + 0.12, z); const c = foe && dist < F.reach ? 0xff5050 : 0xffe27a; this.arcRing.material.color.set(c); this.arc.material.color.set(c);
+  }
+  updateScopeHud() {
+    const Sc = this.scope, on = Sc.on && this.local?.alive, inReach = Sc.dist <= Sc.reach + 0.5, cls = on ? 'on' + (Sc.glass ? ' glass' : '') + (Sc.foe ? (inReach ? ' hit' : ' far') : '') : '';
+    const el = $('#brScope'); if (el.className !== cls) { el.className = cls; document.body.classList.toggle('brscope', !!on); } if (!on) return;
+    const t = `${Sc.zoom}×` + (Sc.foe ? ` · <b>${esc(Sc.foe.name)}</b> ${Math.round(Sc.dist)} m${inReach ? '' : ' · out of reach'}` : Sc.dist < 125 ? ` · ${Math.round(Sc.dist)} m` : '');
+    if (t !== this.lastScope) { this.lastScope = t; $('#brScopeInfo').innerHTML = t; }
   }
   // Read devices into the local player's intents (edge-triggered actions).
   readLocal(dt) {
     const P = this.local; if (!P || !P.alive) return null;
     const s = this.g.input.read(0), T = this.g.input.touchBtn, K = this.keys;
     const pad = navigator.getGamepads?.()[0];
-    if (pad?.connected) { const rx = pad.axes[2] || 0, ry = pad.axes[3] || 0; if (Math.abs(rx) > 0.15) { this.lookT = this.t; this.camYaw -= rx * dt * 2.6; } if (Math.abs(ry) > 0.15) this.camPitch = THREE.MathUtils.clamp(this.camPitch + ry * dt * 1.8, -0.45, 1.1); }
+    if (pad?.connected) { const rx = pad.axes[2] || 0, ry = pad.axes[3] || 0; if (Math.abs(rx) > 0.15) { this.look(rx * dt * 2.6, 0, true); } if (Math.abs(ry) > 0.15) this.look(0, ry * dt * 1.8, true); }
     const fw = V.set(Math.sin(this.camYaw), 0, Math.cos(this.camYaw)), rt = V2.set(-fw.z, 0, fw.x);
     const I = P.input;
     I.mx = rt.x * s.x + fw.x * s.y; I.mz = rt.z * s.x + fw.z * s.y;
     // buttons: held vs pressed
+    const H = (a) => KEYS.br[a].some((c) => K[c]);
     const held = {
-      light: s.light || this.mouse.l, heavy: s.heavy || this.mouse.r, block: s.block || K.KeyC, dodge: s.dodge,
-      jump: s.jump, special: s.special, astra: s.ult, relic: K.KeyQ || T.brRelic, heal: K.KeyH || T.brHeal, use: K.KeyF || K.KeyE || T.brUse, throw: K.KeyG || T.brThrow, swap: K.KeyR || K.Digit1 || K.Digit2 || K.KeyX || T.brSwap,
+      light: s.light || H('attack'), heavy: s.heavy || H('power'), block: s.block || H('guard'), dodge: s.dodge,
+      jump: s.jump, special: s.special, astra: s.ult, relic: H('relic') || T.brRelic, heal: H('heal') || T.brHeal, use: H('use') || T.brUse, throw: H('throw') || T.brThrow, swap: H('swap') || T.brSwap,
+      aim: H('aim') || s.aim, aimTap: T.brAim, zoom: H('zoom') || s.zoom || T.brZoom,
     };
     const press = (k) => held[k] && !this.prevBtn[k];
     const out = { block: !!held.block };
     for (const k of ['light', 'heavy', 'dodge', 'jump', 'special', 'astra', 'relic', 'heal', 'swap', 'use', 'throw']) out[k] = press(k);
     // holding light keeps attacking
     if (held.light && !P.act && !out.light && this.prevBtn.light) out.light = true;
+    // scope: hold the key (or press it once, a setting); the touch button always switches it on and off
+    const Sc = this.scope, can = P.state === 'ground' && P.ride == null && !P.swim && !(P.downT > 0) && P.act?.type !== 'heal' && !P.channel;
+    if (press('aimTap') || (this.g.save.settings.aimToggle && press('aim'))) Sc.tap = !Sc.on;
+    if (!can) Sc.tap = false;
+    this.setScope(can && (Sc.tap || (!this.g.save.settings.aimToggle && !!held.aim)));
+    if (Sc.on && press('zoom')) this.zoomScope(1, true);
+    I.aim = Sc.on;
+    if (Sc.on && this.sim.canThrow(P) && (out.light || out.heavy)) { out.throw = press('light') || press('heavy'); out.light = out.heavy = false; } // aim, then attack: throw it
     Object.assign(this.prevBtn, held);
+    if (Sc.on) { if (Sc.zoom > this.zoomSteps().at(-1)) Sc.zoom = this.zoomSteps().at(-1); this.aimScope(); return out; }
+    this.arc.visible = this.arcRing.visible = false;
     // aim: camera direction, softly snapped toward the nearest foe in front
     let aimYaw = this.camYaw, aimPitch = -this.camPitch * 0.55 + 0.1, aimDist = 18;
     const w = P.weapons[P.cur], st = weaponStats(w ? ITEM[w.id] : null), ranged = st.kind === 'ranged';
@@ -481,7 +586,7 @@ export class BRView {
     let tx, ty, tz, dist = this.camDist;
     // Indoors: lift the roof and swing the camera up over the walls so the room reads from above.
     const home = P.state === 'ground' && P.alive !== false ? sim.homes?.at(P.x, P.z, -0.05) : null; this.world.setInside(home);
-    this.indoorK = THREE.MathUtils.damp(this.indoorK || 0, home ? 1 : 0, 6, dt);
+    this.indoorK = THREE.MathUtils.damp(this.indoorK || 0, home && !this.scope.on ? 1 : 0, 6, dt);
     if (P.state === 'plane') { const pp = sim.planePos(); tx = pp.x; ty = pp.y; tz = pp.z; dist = 34; }
     else if (P.state === 'fall') { tx = P.x; ty = P.y + 2; tz = P.z; dist = 12; }
     else {
@@ -491,9 +596,9 @@ export class BRView {
     }
     // In a melee fight, when you are not turning the camera yourself, it eases round to keep the
     // foe in front of you and pulls back a little so both warriors stay in frame.
-    const T = this.aimTarget, fighting = T && P.state === 'ground' && this.t - (this.lookT || -9) > 0.9;
+    const T = this.aimTarget, fighting = T && !this.scope.on && P.state === 'ground' && this.t - (this.lookT || -9) > 0.9;
     if (fighting) { const want = Math.atan2(T.x - P.x, T.z - P.z), d = wrap(want - this.camYaw); if (Math.abs(d) < 2.2) this.camYaw += d * (1 - Math.exp(-2.2 * dt)); }
-    this.fightK = THREE.MathUtils.damp(this.fightK || 0, T && P.state === 'ground' ? 1 : 0, 3, dt); dist += this.fightK * 1.1;
+    this.fightK = THREE.MathUtils.damp(this.fightK || 0, T && !this.scope.on && P.state === 'ground' ? 1 : 0, 3, dt); dist += this.fightK * 1.1;
     { const v = P0.ride != null && sim.vehicles?.[P0.ride]; this.rideK = THREE.MathUtils.damp(this.rideK || 0, v ? (v.kind === 'car' ? 2.6 : 1.1) : 0, 3, dt); dist += this.rideK; }
     const pitch = THREE.MathUtils.lerp(this.camPitch, Math.max(this.camPitch, 0.7), this.indoorK); dist = THREE.MathUtils.lerp(dist, Math.min(dist, 6), this.indoorK);
     const cp = Math.cos(pitch), sp = Math.sin(pitch);
@@ -506,10 +611,15 @@ export class BRView {
     this.camPos.x += (x - this.camPos.x) * k; this.camPos.y += (y - this.camPos.y) * k; this.camPos.z += (z - this.camPos.z) * k;
     if (P.state === 'plane' || this.camSnap) { this.camPos.set(x, y, z); this.camSnap = false; }
     cam.position.copy(this.camPos);
+    // The scope: glide from the normal view to the shoulder (or the glass) and zoom in.
+    const Sc = this.scope; if (!P0.local || !P0.alive) Sc.on = false; Sc.k = THREE.MathUtils.damp(Sc.k, Sc.on ? 1 : 0, 16, dt); if (Sc.k < 0.002) Sc.k = 0; if (Sc.k > 0.995) Sc.k = 1;
+    Sc.z = THREE.MathUtils.damp(Sc.z || 1, Sc.on ? Sc.zoom : 1, 14, dt);
+    const lx = tx + rx * sh * 0.5, ly = ty + 0.2 - (P.state === 'ground' ? 0 : 1), lz = tz + rz * sh * 0.5; this._look = (this._look || new THREE.Vector3()).set(lx, ly, lz);
+    if (Sc.k > 0) { const { o, d } = this.scopePose(R); cam.position.lerp(o, Sc.k); this._look.lerp(V.copy(o).addScaledVector(d, 30), Sc.k); }
     // FOV kick on heavy blows (eases back).
-    this.punch = Math.max(0, (this.punch || 0) - dt * 4); const fov = 50 - this.punch * 4; if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
-    if (this.g.cam.shakeA > 0.001) { const s = this.g.cam.shakeA * 0.2; cam.position.x += (Math.random() - 0.5) * s; cam.position.y += (Math.random() - 0.5) * s; this.g.cam.shakeA *= Math.exp(-dt * 9); }
-    cam.lookAt(tx + rx * sh * 0.5, ty + 0.2 - (P.state === 'ground' ? 0 : 1), tz + rz * sh * 0.5);
+    this.punch = Math.max(0, (this.punch || 0) - dt * 4); const fov = 2 * Math.atan(Math.tan(25 * Math.PI / 180) / Sc.z) * 180 / Math.PI - this.punch * 4 / Sc.z; if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
+    if (this.g.cam.shakeA > 0.001) { const s = this.g.cam.shakeA * 0.2 / Sc.z; cam.position.x += (Math.random() - 0.5) * s; cam.position.y += (Math.random() - 0.5) * s; this.g.cam.shakeA *= Math.exp(-dt * 9); }
+    cam.lookAt(this._look);
     this.world.follow(V.set(tx, ty, tz));
   }
 
@@ -562,7 +672,7 @@ export class BRView {
     const sim = this.sim, P = this.local; if (!P) return;
     const alive = sim.players.filter((p) => p.alive && !p.boss).length;
     $('#brAlive').textContent = alive; $('#brKills').textContent = P.kills;
-    this.updateFoe();
+    this.updateFoe(); this.updateScopeHud(); if (!this.scope.on) this.arc.visible = this.arcRing.visible = false;
     const Zn = sim.zone, tm = Math.ceil(sim.zoneTimer());
     $('#brZone').textContent = sim.phase === 'plane' && Zn.stage === 0 ? (P.state === 'plane' ? 'Jump from the vimana!' : 'The Maya barrier gathers…') : Zn.phase === 'final' ? 'Last stand' : Zn.phase === 'wait' ? `Barrier closes in ${Math.floor(tm / 60)}:${String(tm % 60).padStart(2, '0')}` : `Barrier closing · ${tm}s`;
     this.whereT = (this.whereT || 0) - dt; if (this.whereT <= 0) { this.whereT = 0.4; this.updateWhere(); }
@@ -575,8 +685,8 @@ export class BRView {
     $('#brHpN').textContent = Math.ceil(P.hp);
     const SG = SIGNATURES[P.defId] || SIGNATURES.suryaveer, full = P.astra >= ASTRA_MAX;
     $('#brAstra i').style.width = Math.min(100, P.astra / ASTRA_MAX * 100) + '%'; $('#brAstra').classList.toggle('full', full);
-    const sk = `${P.spCd > 0 ? Math.ceil(P.spCd) : 'ready'}|${full}`;
-    if (sk !== this.lastSk) { this.lastSk = sk; $('#brSkills').innerHTML = `<span class="${P.spCd > 0 ? '' : 'ok'}"><kbd>${isTouch ? 'Special' : 'U'}</kbd>${esc(SG.special.name)}${P.spCd > 0 ? ` <i>${Math.ceil(P.spCd)}s</i>` : ''}</span><span class="${full ? 'ok astra' : ''}"><kbd>${isTouch ? 'Astra' : 'I'}</kbd>${esc(SG.astra.name)}${full ? '' : ` <i>${Math.floor(P.astra)}%</i>`}</span>`; }
+    const sk = `${P.spCd > 0 ? Math.ceil(P.spCd) : 'ready'}|${full}|${!!sim.flight4(P)}|${keyName('p1', 'special')}${keyName('p1', 'ult')}${keyName('br', 'aim')}`;
+    if (sk !== this.lastSk) { this.lastSk = sk; $('#brSkills').innerHTML = `<span class="${P.spCd > 0 ? '' : 'ok'}">${kbd('Special', 'p1', 'special')}${esc(SG.special.name)}${P.spCd > 0 ? ` <i>${Math.ceil(P.spCd)}s</i>` : ''}</span><span class="${full ? 'ok astra' : ''}">${kbd('Astra', 'p1', 'ult')}${esc(SG.astra.name)}${full ? '' : ` <i>${Math.floor(P.astra)}%</i>`}</span>` + (sim.flight4(P) ? `<span class="ok">${kbd('Aim', 'br', 'aim')}Aim</span>` : ''); }
     const buffs = []; if (P.armour) buffs.push(`<span style="color:${TIER[ITEM[P.armour.id].tier].color}">${icon('armour')}${Math.round(ITEM[P.armour.id].armour * 100)}%</span>`);
     if (P.wards.fire > 0) buffs.push(`<span style="color:#ff8a3a">${icon('ward')}${Math.ceil(P.wards.fire)}s</span>`); if (P.wards.thunder > 0) buffs.push(`<span style="color:#c9a6ff">${icon('ward')}${Math.ceil(P.wards.thunder)}s</span>`);
     for (const k in P.perks) buffs.push(`<span title="${k}">${icon('scroll')}</span>`);
@@ -592,17 +702,17 @@ export class BRView {
     const h = inv + '|' + bag; if (h !== this.lastInv) { $('#brInv').innerHTML = inv; $('#brBag').innerHTML = bag; this.lastInv = h; }
     // prompt
     const u = this.useTarget(); let prompt = '';
-    if (P.state === 'plane') prompt = `<kbd>${isTouch ? 'Jump' : 'Space'}</kbd> Jump from the vimana`;
-    else if (u?.loot) { const d = itemLine(u.loot.item.id); prompt = `<kbd>${isTouch ? 'Use' : 'F'}</kbd> <b style="color:${d.tier.color}">${esc(d.name)}</b> <small style="color:${d.tier.color}">${d.tier.name}</small><br><small>${esc(d.desc)}</small>`; }
-    else if (u?.unride) { const v = this.sim.vehicles[P.ride]; prompt = `<kbd>${isTouch ? 'Get off' : 'F'}</kbd> Get off the ${esc(VEHICLES[v?.kind]?.name || 'ride')}<br><small>${Math.round(Math.hypot(P.vx, P.vz) * 3.6)} km/h · faster on roads</small>`; }
-    else if (u?.veh) prompt = `<kbd>${isTouch ? 'Ride' : 'F'}</kbd> Ride the <b>${esc(VEHICLES[u.veh.kind].name)}</b><br><small>${VEHICLES[u.veh.kind].enclosed ? 'Takes half the damage; rams warriors' : VEHICLES[u.veh.kind].ram ? 'Fast on roads; a hit knocks you off' : 'Quiet and quick on roads; a hit knocks you off'}</small>`;
-    else if (u?.obj) prompt = `<kbd>${isTouch ? 'Use' : 'F'}</kbd> ${esc(objLabel(u.obj, sim))}`;
+    if (P.state === 'plane') prompt = `${kbd('Jump', 'p1', 'jump')} Jump from the vimana`;
+    else if (u?.loot) { const d = itemLine(u.loot.item.id); prompt = `${kbd('Use', 'br', 'use')} <b style="color:${d.tier.color}">${esc(d.name)}</b> <small style="color:${d.tier.color}">${d.tier.name}</small><br><small>${esc(d.desc)}</small>`; }
+    else if (u?.unride) { const v = this.sim.vehicles[P.ride]; prompt = `${kbd('Get off', 'br', 'use')} Get off the ${esc(VEHICLES[v?.kind]?.name || 'ride')}<br><small>${Math.round(Math.hypot(P.vx, P.vz) * 3.6)} km/h · faster on roads</small>`; }
+    else if (u?.veh) prompt = `${kbd('Ride', 'br', 'use')} Ride the <b>${esc(VEHICLES[u.veh.kind].name)}</b><br><small>${VEHICLES[u.veh.kind].enclosed ? 'Takes half the damage; rams warriors' : VEHICLES[u.veh.kind].ram ? 'Fast on roads; a hit knocks you off' : 'Quiet and quick on roads; a hit knocks you off'}</small>`;
+    else if (u?.obj) prompt = `${kbd('Use', 'br', 'use')} ${esc(objLabel(u.obj, sim))}`;
     if (P.channel) prompt = `<div class="brBar"><i style="width:${Math.min(100, P.channel.t / P.channel.dur * 100)}%"></i></div>${esc({ lookout: 'Scouting', forge: 'Forging', agni: 'Holding the Agni flame', herbs: 'Gathering herbs' }[P.channel.type] || '')}…`;
     if (P.act?.type === 'heal') prompt = `<div class="brBar"><i style="width:${Math.min(100, P.act.t / P.act.dur * 100)}%"></i></div>Healing…`;
     if (prompt !== this.lastPrompt) { $('#brPrompt').innerHTML = prompt; $('#brPrompt').classList.toggle('on', !!prompt); this.lastPrompt = prompt; }
     // crosshair + hurt indicator
     const w = P.weapons[P.cur]; const ranged = w && FAMILIES[ITEM[w.id].fam].kind === 'ranged';
-    $('#brCross').className = (ranged ? 'on' : '') + (this.aimTarget ? ' lock' : '');
+    $('#brCross').className = (ranged && !this.scope.on ? 'on' : '') + (this.aimTarget ? ' lock' : '');
     this.hurtT = Math.max(0, (this.hurtT || 0) - dt);
     const hi = $('#brHurt'); hi.style.opacity = this.hurtT * 2; if (this.hurtDir != null) hi.style.transform = `translate(-50%,-50%) rotate(${-(this.hurtDir - this.camYaw) * 180 / Math.PI}deg)`;
     // touch buttons state
@@ -612,6 +722,7 @@ export class BRView {
       $('#brTouch [data-act=brUse]').classList.toggle('ready', !!u);
       { const lb = u?.unride ? 'Get off' : u?.veh ? 'Ride' : u?.obj ? 'Use' : 'Pick up', b = $('#brTouch [data-act=brUse]'); if (b.textContent !== lb) b.textContent = lb; }
       { const b = $('#brTouch [data-act=brThrow]'), on = !!sim.canThrow(P) && P.ride == null; b.style.display = on ? '' : 'none'; }
+      { const a = $('#brTouch [data-act=brAim]'); a.classList.toggle('ready', this.scope.on); a.style.display = P.state === 'ground' && P.ride == null ? '' : 'none'; $('#brTouch [data-act=brZoom]').style.display = this.scope.on ? '' : 'none'; }
       $('#brTouch [data-act=special]').classList.toggle('ready', P.spCd <= 0);
       $('#brTouch [data-act=ult]').classList.toggle('ready', full);
       $('#brTouch [data-act=jump]').textContent = P.state === 'plane' ? 'Drop' : 'Jump';
@@ -622,13 +733,18 @@ export class BRView {
     if (fh !== this.lastFeed) { $('#brFeed').innerHTML = fh; this.lastFeed = fh; }
     this.updateLabels();
   }
+  // Line of sight to a foe, looked up a few times a second.
+  inSight(p) {
+    if (!this.markable(p, 120)) return false; let e = this.sight.get(p.id); if (!e) this.sight.set(p.id, (e = { t: -9, v: false }));
+    if (this.t - e.t > 0.2) { e.t = this.t + Math.random() * 0.05; e.v = this.sim.canSee(this.local, p); } return e.v;
+  }
   updateLabels() {
     const box = $('#brLabels'), c = this.focus(); const out = [];
     for (const p of this.sim.players) {
       if (p === this.local || !p.alive || p.state !== 'ground') continue;
-      const d = Math.hypot(p.x - c.x, p.z - c.z); if (d > 28) continue;
+      const d = Math.hypot(p.x - c.x, p.z - c.z), aimed = this.scope.on && this.inSight(p); if (d > 28 && !aimed) continue;
       const v = V.set(p.x, this.map.ground(p.x, p.z) + 2.5 * BR_SIZE, p.z).project(this.cam); if (v.z > 1 || Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1) continue;
-      out.push(`<div class="brTag${p.boss ? ' boss' : ''}" style="left:${(v.x + 1) / 2 * 100}%;top:${(1 - v.y) / 2 * 100}%"><span>${esc(p.name)}</span><i><b style="width:${p.hp / p.maxHp * 100}%"></b></i></div>`);
+      out.push(`<div class="brTag${p.boss ? ' boss' : ''}${aimed ? ' aimed' : ''}" style="left:${(v.x + 1) / 2 * 100}%;top:${(1 - v.y) / 2 * 100}%"><span>${esc(p.name)}${aimed ? ` <em>${Math.round(d)} m</em>` : ''}</span><i><b style="width:${p.hp / p.maxHp * 100}%"></b></i></div>`);
     }
     for (const sy of this.sayings || []) { if (sy.t <= 0 || !sy.p.alive) continue; const p = sy.p; const v = V.set(p.x, this.map.ground(p.x, p.z) + 3.1 * BR_SIZE + (1.4 - sy.t) * 0.6, p.z).project(this.cam); if (v.z > 1 || Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1) continue; out.push(`<div class="brSay" style="left:${(v.x + 1) / 2 * 100}%;top:${(1 - v.y) / 2 * 100}%;opacity:${Math.min(1, sy.t * 2)}">${esc(sy.text)}</div>`); }
     if (c.state === 'ground') for (const r of this.roadTags || []) {

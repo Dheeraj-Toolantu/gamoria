@@ -5,7 +5,7 @@ A multiplayer game platform. Visitors play games in the browser on desktop or mo
 Games listed now:
 
 - **KiteVerse – Fly · Fight · Catch**: kite fighting with real kite physics (campaign, tournament, Friend Battle rooms), a Sky Map where you travel to wild kites and catch them in camera AR, nearby players, and a realistic kite simulator. Built from the ARGames repository.
-- **YODDHA – Rise of Legends**: 3D fighting game (from the Yodhha repository) with online 1v1 battles and Rann Bhoomi, a battle royale for up to 24 warriors on a real-world map (offline against CPU warriors, or online rooms with friends).
+- **YODDHA – Rise of Legends**: 3D fighting game (from the Yodhha repository) with online 1v1 battles and Rann Bhoomi, a battle royale for up to 100 warriors on a real-world map (offline against CPU warriors, or online rooms with friends).
 - **GLASS BREAKER – Neon Runner**: neon 3D endless runner (a web port of the ShadowPlay Android game): smash glass by tapping, swipe to dodge. Single player.
 - **ORBIX – Shatter Everything**: arcade glass brick-breaker with a 90-second live Versus race.
 
@@ -98,12 +98,17 @@ firebase.json        Hosting, rules and emulator settings
 
 ## Updating YODDHA from its repository
 
-`public/games/yoddha/` is a copy of the Yodhha repository's `index.html`, `manifest.webmanifest`, `icons/` and `src/`. To update it, copy those over and keep the three Gamoria changes:
+`public/games/yoddha/` is a copy of the Yodhha repository's `index.html`, `manifest.webmanifest`, `icons/` and `src/`. To update it, copy those over and keep the Gamoria changes below:
 
 - `src/gamoria.js` (only here): scores, challenge rooms and the player's name. A fight scores up to 19,000 points; a Rann Bhoomi battle scores 300 + 350 per defeat + 60 per warrior outlasted + 2,500 for a win (×1.2 in online rooms, at most 19,000), and a battle you leave early is not scored.
 - `index.html`: one extra line, `<script type="module" src="./src/gamoria.js"></script>`, after the `main.js` script.
 - `src/main.js`: the full-screen handover to the site (`inGamoria`, `siteFs`, and the `{ gamoria: 'fs' }` listener).
 - `vendor/peerjs/` is a local copy of PeerJS for online play.
+- **Changes made here first.** Copy these back to the Yodhha repository before the next update, or they will be overwritten:
+  - Aiming scope in Rann Bhoomi (`src/br_view.js`, `src/br_sim.js`, `src/br_ui.js`, `index.html`): hold the right mouse button or V (LT on a gamepad, the Aim button on touch) for a zoomed view with a crosshair, the names and distances of enemies you can see, and the path of a throw. The middle mouse button is now the heavy attack.
+  - Vehicles every 100 to 700 m of road at random (`VEHICLE_GAP` in `src/br_vehicles.js`; real metres, so 40 to 280 game units).
+  - Settings → Change keys and Move touch buttons (`src/keys.js`, `src/controls_ui.js`, `src/input.js`), saved in the browser with the other settings.
+  - Up to 100 warriors, with 100 as the default (`src/br_rules.js`, `src/br_view.js` draws only the nearest ones, `src/br_net.js` sends far ones less often).
 
 ## Updating KiteVerse from its repository
 

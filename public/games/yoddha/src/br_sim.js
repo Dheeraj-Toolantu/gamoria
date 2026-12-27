@@ -18,6 +18,17 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const THROWN = { bhala: { speed: 30, grav: 9, range: 34, mult: 1.9, wind: 0.28, down: false }, gada: { speed: 19, grav: 16, range: 16, mult: 1.6, wind: 0.36, down: true } };
 export const BODY_R = 0.6; // body radius between warriors
 export const RUN = 6.8, SWIM = 3.0, PLANE_Y = 170, PLANE_SPEED = 42;
+// The angle that makes something launched at `sp` fall on a point `d` away and `dy` higher (the low
+// arc). Out of reach: the angle that flies furthest.
+export function lobPitch(d, dy, sp, g) {
+  d = Math.max(0.5, d); if (!(g > 0)) return Math.atan2(dy, d);
+  const v2 = sp * sp; let a = 0;
+  for (let i = 0; i < 3; i++) { // the simulation moves in 1/30 s steps, which drop a touch more than a true curve
+    const y = dy + g / 60 * d / (sp * Math.cos(a)), disc = v2 * v2 - g * (g * d * d + 2 * y * v2);
+    if (disc < 0) return 0.75; a = Math.atan((v2 - Math.sqrt(disc)) / (g * d));
+  }
+  return a;
+}
 const ZONE_PLAN = [ // wait, shrink seconds, damage per second outside
   [70, 40, 1.5], [50, 35, 2.5], [45, 30, 4], [40, 25, 6], [30, 20, 9], [25, 15, 14],
 ];
@@ -75,6 +86,18 @@ export class BRSim {
   solidAt(x, z, y) { for (const b of this.boxesNear(x, z)) { const dx = x - b.x, dz = z - b.z, lx = dx * b.c - dz * b.s, lz = dx * b.s + dz * b.c; if (Math.abs(lx) <= b.hw && Math.abs(lz) <= b.hd && (y === undefined || y < this.map.terrain(b.x, b.z) + b.h)) return b; } return null; }
   // A house wall between two points (melee does not pass through walls).
   wallBetween(ax, az, bx, bz) { const d = Math.hypot(bx - ax, bz - az), n = Math.ceil(d / 0.4); for (let i = 1; i < n; i++) { const t = i / n, b = this.solidAt(ax + (bx - ax) * t, az + (bz - az) * t); if (b && b.k === 'wall') return true; } return false; }
+  // Can a warrior at `a` see the one at `b`? Buildings and hills hide them.
+  canSee(a, b) {
+    const ay = a.y + 2, by = b.y + 1.5, d = Math.hypot(b.x - a.x, b.z - a.z), n = Math.ceil(d / 0.9);
+    for (let i = 1; i < n; i++) { const t = i / n, x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t, y = ay + (by - ay) * t; if (y < this.map.terrain(x, z) || this.solidAt(x, z, y)) return false; }
+    return true;
+  }
+  // How the held weapon flies when aimed: speed, gravity, reach and the height it leaves from.
+  flight4(p, heavy) {
+    const T = this.canThrow(p); if (T) return { sp: T.speed, g: T.grav, reach: T.range * 1.6, y: 1.6, off: 0.7, thrown: true };
+    const w = this.weapon(p), s = this.stats(p); if (!w || s.kind !== 'ranged') return null;
+    return ITEM[w.id].fam === 'bow' ? { sp: s.proj * (heavy ? 1.25 : 1), g: 9, reach: s.range * (heavy ? 1.2 : 1), y: 1.4, off: 0.8 } : { sp: s.proj, g: 0, reach: s.range, y: 1.4, off: 0.8 };
+  }
   crampedAt(x, z) { let n = 0; for (const b of this.boxesNear(x, z)) { const dx = x - b.x, dz = z - b.z, lx = dx * b.c - dz * b.s, lz = dx * b.s + dz * b.c; if (Math.abs(lx) < b.hw + 2.6 && Math.abs(lz) < b.hd + 2.6) n++; } return n >= 2; }
   poiAt(x, z, pad = 0) { for (const p of this.map.pois) if (Math.hypot(p.x - x, p.z - z) < p.r + pad) return p; return null; }
   inSanct(x, z) { return this.map.zoneAt(x, z) === Z.SANCT; }
@@ -245,7 +268,7 @@ export class BRSim {
     if (p.state === 'fall') return this.stepFall(p, dt);
     if (p.ride != null) return this.stepRide(p, dt);
     // ground movement
-    const speedMul = (p.perks.speed ? 1.1 : 1) * (p.blocking ? 0.42 : 1) * (p.channel ? 0.35 : 1) * (p.act?.slow ?? 1);
+    const speedMul = (p.perks.speed ? 1.1 : 1) * (p.blocking ? 0.42 : 1) * (p.channel ? 0.35 : 1) * (I.aim ? 0.6 : 1) * (p.act?.slow ?? 1);
     let mx = I.mx, mz = I.mz; const ml = Math.hypot(mx, mz); if (ml > 1) { mx /= ml; mz /= ml; }
     if (p.stun > 0 || (p.act && p.act.root)) { mx = mz = 0; }
     const swim = map.deep(p.x, p.z); p.swim = swim;
@@ -273,7 +296,7 @@ export class BRSim {
     const floor = swim ? -0.95 : p.ground;
     if (p.y < floor) { p.y = floor; p.vy = 0; }
     // facing: aim when acting, else move direction
-    if (p.act || p.blocking) p.yaw = p.yaw + wrap(p.aimYaw - p.yaw) * Math.min(1, dt * 18);
+    if (p.act || p.blocking || I.aim) p.yaw = p.yaw + wrap(p.aimYaw - p.yaw) * Math.min(1, dt * 18);
     else if (ml > 0.1) p.yaw = p.yaw + wrap(Math.atan2(mx, mz) - p.yaw) * Math.min(1, dt * 12);
     // surroundings
     const zone = map.zoneAt(p.x, p.z); p.inForest = zone === Z.FOREST; p.sanct = zone === Z.SANCT;
@@ -365,8 +388,8 @@ export class BRSim {
   }
   releaseThrow(p, A) {
     const w = this.weapon(p); if (!w) return; const it = ITEM[w.id], T = THROWN[it.fam]; if (!T) return;
-    const st = weaponStats(it), yaw = p.aimYaw ?? p.yaw, pitch = clamp(p.aimPitch ?? 0, -0.3, 0.5);
-    const sp = T.speed, d = p.input.aimDist || 18, lift = T.grav * Math.min(d, T.range) / (2 * sp * sp); // aim so it arrives at the target's height
+    const st = weaponStats(it), yaw = p.aimYaw ?? p.yaw, scoped = p.input.aim, pitch = scoped ? clamp(p.aimPitch, -1.2, 1) : clamp(p.aimPitch ?? 0, -0.3, 0.5);
+    const sp = T.speed, d = p.input.aimDist || 18, lift = scoped ? 0 : T.grav * Math.min(d, T.range) / (2 * sp * sp); // aim so it arrives at the target's height (the scope already did)
     this.proj.push({ id: this.projId++, type: 'throw:' + w.id, owner: p.id, x: p.x + Math.sin(yaw) * 0.7, y: p.y + 1.6, z: p.z + Math.cos(yaw) * 0.7,
       vx: Math.sin(yaw) * sp * Math.cos(pitch), vy: Math.sin(pitch) * sp + lift * sp, vz: Math.cos(yaw) * sp * Math.cos(pitch), grav: T.grav,
       dmg: st.dmg * T.mult, range: T.range * 1.6, dist: 0, hitSet: new Set(), down: T.down, el: w.el || null, item: { ...w }, thrown: true });
@@ -497,10 +520,11 @@ export class BRSim {
       if (fam === 'bow') {
         const el = A.heavy && p.arrowsEl > 0; if (el) p.arrowsEl--; else if (p.arrows > 0) p.arrows--; else if (p.arrowsEl > 0) p.arrowsEl--;
         const sp = s.proj * (A.heavy ? 1.25 : 1), cp = Math.cos(p.aimPitch);
-        this.shoot(p, { type: el ? 'fireArrow' : 'arrow', dmg: dmg * (el ? 1.15 : 1), el: el ? 'fire' : null, vx: fx * cp * sp, vy: Math.sin(p.aimPitch) * sp + 1.2, vz: fz * cp * sp, range: s.range * (A.heavy ? 1.2 : 1), grav: 9, pierce: it?.id === 'bow_l' ? 1 : 0, sig: it?.sig });
+        this.shoot(p, { type: el ? 'fireArrow' : 'arrow', dmg: dmg * (el ? 1.15 : 1), el: el ? 'fire' : null, vx: fx * cp * sp, vy: Math.sin(p.aimPitch) * sp + (p.input.aim ? 0 : 1.2), vz: fz * cp * sp, range: s.range * (A.heavy ? 1.2 : 1), grav: 9, pierce: it?.id === 'bow_l' ? 1 : 0, sig: it?.sig });
       } else if (fam === 'chakra') {
         p.chakraCd = this.t + s.cd;
-        this.shoot(p, { type: 'chakra', dmg, el: it?.id === 'chakra_l' ? 'fire' : null, vx: fx * s.proj, vy: 0, vz: fz * s.proj, range: s.range, returns: true, grav: 0 });
+        const cp = p.input.aim ? Math.cos(p.aimPitch) : 1, vy = p.input.aim ? Math.sin(p.aimPitch) * s.proj : 0; // flat, unless aimed through the scope
+        this.shoot(p, { type: 'chakra', dmg, el: it?.id === 'chakra_l' ? 'fire' : null, vx: fx * cp * s.proj, vy, vz: fz * cp * s.proj, range: s.range, returns: true, grav: 0 });
       }
       this.wear(p);
       return;
@@ -678,7 +702,7 @@ export class BRSim {
         return;
       }
       if (A.done || A.t < A.wind) return; A.done = true;
-      if (A.kind === 'fireArrow') this.shoot(p, { type: 'fireArrow', dmg: S.dmg, el: 'fire', vx: fx * 52, vy: Math.sin(p.aimPitch) * 52 + 1, vz: fz * 52, range: S.range, grav: 4, down: true });
+      if (A.kind === 'fireArrow') this.shoot(p, { type: 'fireArrow', dmg: S.dmg, el: 'fire', vx: fx * 52, vy: Math.sin(p.aimPitch) * 52 + (p.input.aim ? 0 : 1), vz: fz * 52, range: S.range, grav: 4, down: true });
       else if (A.kind === 'sunDisc') this.shoot(p, { type: 'chakra', dmg: S.dmg, el: 'fire', vx: fx * 34, vy: 0, vz: fz * 34, range: S.range, returns: true, grav: 0, pierce: 2 });
       else if (A.kind === 'cyclone') this.shoot(p, { type: 'cyclone', dmg: S.dmg, vx: fx * 16, vy: 0, vz: fz * 16, range: S.range, grav: 0, pierce: 4, down: true });
       else if (A.kind === 'slamWave') { for (let i = 0; i < 4; i++) this.marks.push({ kind: 'quake', x: p.x + fx * (2 + i * 2.6), z: p.z + fz * (2 + i * 2.6), t: i * 0.09, r: 2.6, dmg: S.dmg, by: p.id, down: true, knock: 6 }); }
@@ -831,7 +855,7 @@ export class BRSim {
   }
 }
 function upgradeOf(it) { const order = ['common', 'rare', 'epic']; const i = order.indexOf(it.tier); if (i < 0 || i >= 2) return null; return Object.values(ITEM).find((x) => x.fam === it.fam && x.tier === order[i + 1] && !x.unique) || null; }
-export function blankInput() { return { mx: 0, mz: 0, aimDist: 18, light: false, heavy: false, block: false, dodge: false, jump: false, special: false, astra: false, relic: false, heal: false, swap: false }; }
+export function blankInput() { return { mx: 0, mz: 0, aimDist: 18, aim: false, light: false, heavy: false, block: false, dodge: false, jump: false, special: false, astra: false, relic: false, heal: false, swap: false }; }
 
 // ---------------------------------------------------------------- CPU warriors
 class BotBrain {

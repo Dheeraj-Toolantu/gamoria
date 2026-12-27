@@ -119,7 +119,7 @@ export function generateMap(features, opts, qualityName = 'high', seed = 1) {
     if (report.status !== 'fail' || report.fatal) break;
   }
   if (report.status === 'fail') report.status = 'rejected';
-  if (opts.vehicles !== false) map.vehicles = placeVehicles(map, map.seed, qualityName); else map.vehicles = [];
+  if (opts.vehicles !== false) map.vehicles = placeVehicles(map, map.seed, opts.scale); else map.vehicles = [];
   report.ms = Math.round(performance.now() - t0);
   map.report = report;
   return map;

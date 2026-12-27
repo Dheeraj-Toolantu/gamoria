@@ -14,7 +14,7 @@ export const APP_PAGES = {
     body: `<p>Gamoria is a free gaming site made for phones and computers. Pick a game, tap play and you are in: nothing to download or install. Play on your own, take on computer rivals, or battle friends live.</p>
 <div class="info-grid">
 <div><h3>${a('/play/kiteverse', 'KiteVerse: AR kite game')}</h3><p>Fly a kite in your real sky through your camera, cut rival strings, and follow a real map to catch 11 kinds of wild kite.</p></div>
-<div><h3>${a('/play/yoddha', 'YODDHA: 3D fighting game')}</h3><p>Six Indian-inspired warriors, online 1v1 fights, a story chapter, and a battle royale for up to 24 warriors on a real-world map.</p></div>
+<div><h3>${a('/play/yoddha', 'YODDHA: 3D fighting game')}</h3><p>Six Indian-inspired warriors, online 1v1 fights, a story chapter, and a battle royale for up to 100 warriors on a real-world map.</p></div>
 <div><h3>${a('/play/glassrunner', 'GLASS BREAKER: endless runner')}</h3><p>Sprint a neon 3D road, smash glass panels and dodge traffic through five worlds.</p></div>
 <div><h3>${a('/play/glassbreaker', 'ORBIX: brick breaker')}</h3><p>Shatter walls of glass, chain combos, and race a friend in a live 90-second duel.</p></div>
 </div>
@@ -32,7 +32,7 @@ export const APP_PAGES = {
     title: 'All Free Online Games: AR, Fighting, Runner, Arcade | Gamoria',
     description: 'Every free game on Gamoria in one place: an AR kite game, a 3D fighting game, an endless runner and a glass brick breaker. Play instantly, no download.',
     heading: 'Which game should you play first?',
-    body: `<ul><li><b>Want to go outside?</b> ${a('/play/kiteverse', 'KiteVerse')} puts kites in your real sky with AR.</li><li><b>Want a real fight?</b> ${a('/play/yoddha', 'YODDHA')} has 3D duels and a 24-warrior battle royale.</li><li><b>Only have two minutes?</b> ${a('/play/glassbreaker', 'ORBIX')} is quick arcade glass-smashing.</li><li><b>Chasing a high score?</b> ${a('/play/glassrunner', 'GLASS BREAKER')} gets faster the further you run.</li></ul>
+    body: `<ul><li><b>Want to go outside?</b> ${a('/play/kiteverse', 'KiteVerse')} puts kites in your real sky with AR.</li><li><b>Want a real fight?</b> ${a('/play/yoddha', 'YODDHA')} has 3D duels and a 100-warrior battle royale.</li><li><b>Only have two minutes?</b> ${a('/play/glassbreaker', 'ORBIX')} is quick arcade glass-smashing.</li><li><b>Chasing a high score?</b> ${a('/play/glassrunner', 'GLASS BREAKER')} gets faster the further you run.</li></ul>
 <p>More ways to choose: ${s('/ar-games', 'AR games')} · ${s('/multiplayer-games', 'multiplayer games')} · ${s('/blog', 'guides and tips')}</p>`,
   },
   '/leaderboard': {
@@ -71,12 +71,12 @@ export const APP_PAGES = {
   '/play/yoddha': {
     genre: ['Fighting', 'Battle royale', '3D'], image: '/img/og/yoddha.jpg', modes: ['SinglePlayer', 'MultiPlayer'],
     title: 'YODDHA: Free 3D Fighting Game & Battle Royale Online | Gamoria',
-    description: 'Fight in 3D as six Indian-inspired warriors. Play online 1v1, a story chapter, or a 24-warrior battle royale on a real-world map. Free in your browser.',
+    description: 'Fight in 3D as six Indian-inspired warriors. Play online 1v1, a story chapter, or a 100-warrior battle royale on a real-world map. Free in your browser.',
     heading: 'YODDHA: a free 3D fighting game online',
     body: `<p>YODDHA: Rise of Legends is a 3D fighting game that runs in your browser. Chain light and heavy combos, block, parry, dodge, and finish with a cinematic ultimate.</p>
 <h3>Six warriors</h3><ul><li><b>Dhanurdhar</b>, the archer who controls the distance</li><li><b>Vajra</b>, the heavy mace-wielder</li><li><b>Twinblade</b>, fast and always attacking</li><li><b>Suryaveer</b>, the balanced solar spear guardian</li><li><b>Vayurakshak</b>, a wind warrior who rules the air</li><li><b>Chhayaketu</b>, the shadow trickster</li></ul>
-<h3>Rann Bhoomi: battle royale on a real map</h3><p>Choose a place on the world map and the game turns it into a fantasy battlefield for up to 24 warriors. Find weapons, enter houses, ride bicycles, mopeds and cars, and outlast everyone as the barrier closes. Play against the computer, or open a room for friends.</p>
-<h3>Controls</h3><p>On a keyboard: WASD to move, J light, K heavy, L block, Shift dodge, Space jump, U special, I ultimate. Touch and gamepad work too. On a phone, turn it sideways.</p>
+<h3>Rann Bhoomi: battle royale on a real map</h3><p>Choose a place on the world map and the game turns it into a fantasy battlefield for up to 100 warriors. Find weapons, enter houses, ride bicycles, mopeds and cars, and outlast everyone as the barrier closes. Play against the computer, or open a room for friends.</p>
+<h3>Controls</h3><p>On a keyboard: WASD to move, J light, K heavy, L block, Shift dodge, Space jump, U special, I ultimate. In Rann Bhoomi, hold the right mouse button or V to aim through a scope that marks the enemies you can see. You can change every key in Settings. Touch and gamepad work too, and you can move the touch buttons. On a phone, turn it sideways.</p>
 <p>Looking for more to play together? See our ${s('/multiplayer-games', 'online multiplayer games')}.</p>`,
     faq: [
       ['Can I play YODDHA online with a friend?', 'Yes. Choose Online battle, create a room and share the code, or send a challenge to a player on Gamoria.'],
@@ -133,11 +133,11 @@ export const STATIC_PAGES = {
   '/multiplayer-games': {
     file: 'pages/multiplayer-games.html', image: '/img/og/yoddha.jpg',
     title: 'Online Multiplayer Games to Play With Friends Free | Gamoria',
-    description: 'Free online multiplayer games for your browser: 3D 1v1 fights, a 24-warrior battle royale, AR kite duels and a 90-second race. Share a code and play.',
+    description: 'Free online multiplayer games for your browser: 3D 1v1 fights, a 100-warrior battle royale, AR kite duels and a 90-second race. Share a code and play.',
     h1: 'Online multiplayer games to play with friends',
     body: `<p class="lead">Three free games you can play with a friend in minutes. Nobody needs to install anything: open the page on both devices and share a code, or send a challenge.</p>
 <table><thead><tr><th>Game</th><th>How you play together</th><th>Match</th></tr></thead><tbody>
-<tr><td><a href="/play/yoddha">YODDHA</a></td><td>Online 1v1 fights, two players on one device, or a battle royale room</td><td>1v1, or up to 24 warriors</td></tr>
+<tr><td><a href="/play/yoddha">YODDHA</a></td><td>Online 1v1 fights, two players on one device, or a battle royale room</td><td>1v1, or up to 100 warriors</td></tr>
 <tr><td><a href="/play/kiteverse">KiteVerse</a></td><td>Friend Battle room with a 5-letter code, in AR or 2D</td><td>1v1, 90 seconds</td></tr>
 <tr><td><a href="/play/glassbreaker">ORBIX</a></td><td>Live score race on the same levels</td><td>1v1, 90 seconds</td></tr></tbody></table>
 <h2>How to start a match</h2>

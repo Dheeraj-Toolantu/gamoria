@@ -10,6 +10,7 @@ import { BRSim } from './br_sim.js';
 import { BRView } from './br_view.js';
 import { paintField } from './br_world.js';
 import { BRNet, packSnapshot, applySnapshot, interpolate, packInventory, applyInventory, packLoot, applyLoot } from './br_net.js';
+import { keyName } from './keys.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -21,18 +22,22 @@ const PRESETS = [
   ['Bengaluru', 12.9716, 77.5946], ['Kolkata', 22.5726, 88.3639], ['Hyderabad', 17.385, 78.4867], ['Chennai', 13.0827, 80.2707],
   ['London', 51.5072, -0.1276], ['Paris', 48.8566, 2.3522], ['New York', 40.758, -73.9855], ['Tokyo', 35.6812, 139.7671],
 ];
-const HELP = `<b>Goal:</b> be the last warrior standing. Jump from the vimana, loot weapons, and stay inside the Maya barrier as it closes.<br>
-<b>Fighting (same as Quick fight):</b> WASD move · J light (press again to chain a 3-hit combo) · K heavy (light then heavy launches) · L block (tap just before a hit to parry) · Shift dodge · Space jump / leave the vimana · U your warrior's Special · I Astra when the meter is full.<br><b>Battle royale extras:</b> mouse to look (click to lock), left/right click attack · F use / pick up / ride · G throw your bhala or gada · R swap weapon · Q relic power · H heal · M map.<br><b>Touch:</b> the Quick fight buttons in an arc around Light, with Pick up (Ride / Get off near a vehicle), Relic, Heal, Swap and Throw beside them; drag the right side to look.<br>
+const key = (set, a) => `<b>${esc(keyName(set, a))}</b>`;
+const HELP = () => `<b>Goal:</b> be the last warrior standing. Jump from the vimana, loot weapons, and stay inside the Maya barrier as it closes.<br>
+<b>Fighting (same as Quick fight):</b> ${key('p1', 'up')} ${key('p1', 'left')} ${key('p1', 'down')} ${key('p1', 'right')} move · ${key('p1', 'light')} light (press again to chain a 3-hit combo) · ${key('p1', 'heavy')} heavy (light then heavy launches) · ${key('p1', 'block')} block (tap just before a hit to parry) · ${key('p1', 'dodge')} dodge · ${key('p1', 'jump')} jump / leave the vimana · ${key('p1', 'special')} your warrior's Special · ${key('p1', 'ult')} Astra when the meter is full.<br>
+<b>Aiming:</b> hold ${key('br', 'aim')} to aim. The view zooms in, enemies you can see are marked with their distance, and arrows, chakras and thrown weapons go exactly where the crosshair points; it turns red on a target. ${key('br', 'attack')} shoots, or throws a bhala or gada along the dotted path. ${key('br', 'zoom')} or the mouse wheel changes the zoom. You walk slower while aiming.<br>
+<b>Battle royale extras:</b> mouse to look (click to lock) · ${key('br', 'attack')} attack · ${key('br', 'power')} heavy attack · ${key('br', 'use')} use / pick up / ride · ${key('br', 'throw')} throw your bhala or gada · ${key('br', 'swap')} swap weapon · ${key('br', 'relic')} relic power · ${key('br', 'heal')} heal · ${key('br', 'map')} map. Change any key in Settings → Change keys.<br>
+<b>Touch:</b> the Quick fight buttons in an arc around Light, with Aim, Pick up (Ride / Get off near a vehicle), Relic, Heal, Swap and Throw beside them; tap Aim to open and close the scope, drag the right side to look. Move the buttons in Settings → Move touch buttons.<br>
 <b>Houses:</b> walk in through the doors; the roof lifts away inside. Rooms hold loot on their rugs, and walls protect: no swing, arrow, throw, relic or Astra passes between inside and outside.<br>
-<b>Vehicles:</b> bicycles, tricycles, Luna mopeds and cars stand along the roads. F to ride, steer with the stick, fastest on roads. A hit knocks you off a cycle or moped; a car takes half the damage and rams warriors in its way.<br>
-<b>Weapons:</b> swords are fast, gadas break guards, a dhal shield parries, spears out-reach but feel cramped indoors, a bhala or gada can be thrown (G) and picked up again where it lands, bows need arrows, chakras return, relics call fire, water, wind or thunder.<br>
-<b>Real map:</b> the top strip shows the real area and road you are on; street names float over nearby roads, and the minimap and big map (M) carry the real names.<br><b>Places:</b> armouries and vaults hold weapons, healing caves restore you, gurukuls train you, bazaars trade, forges upgrade, sanctuaries are peaceful, the colosseum guardian guards a mythic reward.`;
+<b>Vehicles:</b> bicycles, tricycles, Luna mopeds and cars stand along the roads. ${key('br', 'use')} to ride, steer with the stick, fastest on roads. A hit knocks you off a cycle or moped; a car takes half the damage and rams warriors in its way.<br>
+<b>Weapons:</b> swords are fast, gadas break guards, a dhal shield parries, spears out-reach but feel cramped indoors, a bhala or gada can be thrown (${key('br', 'throw')}) and picked up again where it lands, bows need arrows, chakras return, relics call fire, water, wind or thunder.<br>
+<b>Real map:</b> the top strip shows the real area and road you are on; street names float over nearby roads, and the minimap and big map carry the real names.<br><b>Places:</b> armouries and vaults hold weapons, healing caves restore you, gurukuls train you, bazaars trade, forges upgrade, sanctuaries are peaceful, the colosseum guardian guards a mythic reward.`;
 
 export class BattleRoyale {
   constructor(game) {
     this.g = game;
     const S = game.save.settings;
-    this.opts = { ...DEFAULT_BR_OPTIONS, enabled: { ...DEFAULT_BR_OPTIONS.enabled }, theme: S.brTheme || 'itihasa', sanctuary: S.brSanct || 'neutral', bots: S.brBots || 15 };
+    this.opts = { ...DEFAULT_BR_OPTIONS, enabled: { ...DEFAULT_BR_OPTIONS.enabled }, theme: S.brTheme || 'itihasa', sanctuary: S.brSanct || 'neutral', bots: S.brBots || DEFAULT_BR_OPTIONS.bots };
     this.pick = S.brPick || 'suryaveer'; this.center = S.brCenter || { lat: PRESETS[0][1], lon: PRESETS[0][2] };
     this.bindSetup(); this.bindMatchUi();
   }
@@ -223,7 +228,7 @@ export class BattleRoyale {
     g.show('brHud'); this.touchVis();
     g.audio.setMusic('fight', 'rann'); g.audio.setAmbience('br'); g.audio.play('gong');
     g.banner('<span style="font-size:.4em;display:block">Rann Bhoomi</span>Jump!', 1800);
-    this.view.hint(isTouch ? 'Tap Jump to leave the vimana' : 'Space: leave the vimana · J/K attack, U Special, I Astra, as in Quick fight');
+    this.view.hint(isTouch ? 'Tap Jump to leave the vimana' : `${keyName('p1', 'jump')}: leave the vimana · hold ${keyName('br', 'aim')} to aim`);
   }
   touchVis() {
     const t = this.g.save.settings.touch, want = !!this.sim && (t === 'on' || (t === 'auto' && isTouch));
@@ -329,7 +334,7 @@ export class BattleRoyale {
     if (m.k === 'ready') { this.ready?.add(pid); return; }
     if (!p || !p.alive) return;
     if (m.k === 'st') {
-      const [x, y, z, yaw, vx, vz, state, glide, ay, ap, ad, mx, mz, b] = m.d;
+      const [x, y, z, yaw, vx, vz, state, glide, ay, ap, ad, mx, mz, b, aim] = m.d;
       const order = { plane: 0, fall: 1, ground: 2 };
       if (order[state] != null && order[state] >= (order[p.state] ?? 3)) p.state = state;
       if (p.state !== 'plane') {
@@ -338,7 +343,7 @@ export class BattleRoyale {
         if (d <= lim || p.state === 'fall' || !p.seenSnap) { p.tx = x; p.ty = y; p.tz = z; p.seenSnap = true; } // reject impossible jumps (speed clamp)
         p.netT = now;
       }
-      p.yaw = yaw; p.vx = vx; p.vz = vz; p.glide = !!glide; p.aimYaw = ay; p.aimPitch = ap; p.input.aimDist = ad; p.input.mx = mx; p.input.mz = mz; p.input.block = !!b;
+      p.yaw = yaw; p.vx = vx; p.vz = vz; p.glide = !!glide; p.aimYaw = ay; p.aimPitch = ap; p.input.aimDist = ad; p.input.mx = mx; p.input.mz = mz; p.input.block = !!b; p.input.aim = !!aim;
     } else if (m.k === 'a') { for (const k of ['light', 'heavy', 'dodge', 'special', 'astra', 'relic', 'heal', 'swap', 'throw']) if (m[k]) p.input[k] = true; }
     else if (m.k === 'ride') sim.mount(p, m.vid);
     else if (m.k === 'unride') { if (p.ride != null) sim.dismount(p); }
@@ -353,7 +358,7 @@ export class BattleRoyale {
       if (this.invT >= 0.25 || this.invDirty.size) { const all = this.invT >= 0.25; if (all) this.invT = 0; for (const [pid, c] of n.conns) { if (!all && !this.invDirty.has(pid)) continue; const p = sim.players.find((q) => q.id === pid); if (p) n.send(c, { ...packInventory(p), dmg: Math.round(p.dmg) }); } this.invDirty.clear(); }
     } else {
       const P = this.view.local;
-      if (P && P.alive && this.sendT >= 1 / 15) { this.sendT = 0; const r = (v) => Math.round(v * 100) / 100; n.toHost({ k: 'st', d: [r(P.x), r(P.y), r(P.z), r(P.yaw), r(P.vx), r(P.vz), P.state, P.glide ? 1 : 0, r(P.aimYaw), r(P.aimPitch), r(P.input.aimDist || 18), r(P.input.mx), r(P.input.mz), P.input.block ? 1 : 0] }); }
+      if (P && P.alive && this.sendT >= 1 / 15) { this.sendT = 0; const r = (v) => Math.round(v * 100) / 100; n.toHost({ k: 'st', d: [r(P.x), r(P.y), r(P.z), r(P.yaw), r(P.vx), r(P.vz), P.state, P.glide ? 1 : 0, r(P.aimYaw * 100) / 100, r(P.aimPitch * 100) / 100, r(P.input.aimDist || 18), r(P.input.mx), r(P.input.mz), P.input.block ? 1 : 0, P.input.aim ? 1 : 0] }); }
     }
   }
   onHost(m) {
@@ -383,7 +388,7 @@ export class BattleRoyale {
     const g = this.g;
     $('#brPauseBtn').onclick = () => this.pause(true);
     $('#brResume').onclick = () => this.pause(false);
-    $('#brHelp').onclick = () => { const b = $('#brHelpBox'); b.hidden = !b.hidden; b.innerHTML = HELP; };
+    $('#brHelp').onclick = () => { const b = $('#brHelpBox'); b.hidden = !b.hidden; b.innerHTML = HELP(); };
     $('#brPSettings').onclick = () => g.openSettings();
     $('#brQuit').onclick = () => g.confirm('Leave the battle?', this.mode === 'offline' ? 'This match will end.' : 'You will leave the room.', () => { this.pause(false); this.exit(); });
     addEventListener('keydown', (e) => { if (this.sim && !this.ended && (e.code === 'Escape' || e.code === 'KeyP') && !$('#brMapBig').classList.contains('show') && !$('#brTrade').classList.contains('show')) this.pause(!$('#brPause').classList.contains('show')); });

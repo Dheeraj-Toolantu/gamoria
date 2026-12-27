@@ -14,7 +14,7 @@ const grid = `<div style="display:grid;grid-template-columns:1fr 1fr;height:100%
 const pics = {
   home: card(grid, 'Free online games &amp; AR games', 'Play with friends in your browser. No download.'),
   kiteverse: card(one('kiteverse'), 'KiteVerse', 'Free AR kite game. Walk, catch, battle friends.', `<img class="shot" src="${uri('img/seo/kiteverse-ar-catch.jpg', 'image/jpeg')}">`),
-  yoddha: card(one('yoddha'), 'YODDHA', 'Free 3D fighting game with a 24-warrior battle royale'),
+  yoddha: card(one('yoddha'), 'YODDHA', 'Free 3D fighting game with a 100-warrior battle royale'),
   glassrunner: card(one('glassrunner'), 'GLASS BREAKER', 'Free 3D endless runner. Smash the glass.'),
   glassbreaker: card(one('glassbreaker'), 'ORBIX', 'Free glass brick breaker with live 90-second duels'),
 };

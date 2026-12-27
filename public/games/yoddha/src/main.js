@@ -9,6 +9,8 @@ import { ROSTER, byId, ARENAS, DIFFICULTY, STORY, ACHIEVEMENTS } from './data.js
 import { Arena } from './arena.js';
 import { FX } from './fx.js';
 import { AudioEngine } from './audio.js';
+import { ControlsUI } from './controls_ui.js';
+import { keyText } from './keys.js';
 import { Input } from './input.js';
 import { AI, dummyInput } from './ai.js';
 import { Match, Fighter, VICTORY_NAMES } from './combat.js';
@@ -345,8 +347,9 @@ class Game {
     // Settings fields
     const S = this.save.settings;
     const bind = (id, key, num) => { const el = $(id); const v = S[key]; if (el.type === 'checkbox') el.checked = !!v; else el.value = v; el.oninput = el.onchange = () => { S[key] = el.type === 'checkbox' ? el.checked : num ? +el.value : el.value; this.persist(); this.applySettings(key === 'quality'); }; };
-    bind('#sMusic', 'music', 1); bind('#sSfx', 'sfx', 1); bind('#sQuality', 'quality'); bind('#sShake', 'shake'); bind('#sTouch', 'touch'); bind('#sAdaptive', 'adaptive'); bind('#sFps', 'fps'); bind('#sBrDay', 'brDay');
+    bind('#sMusic', 'music', 1); bind('#sSfx', 'sfx', 1); bind('#sQuality', 'quality'); bind('#sShake', 'shake'); bind('#sTouch', 'touch'); bind('#sAdaptive', 'adaptive'); bind('#sFps', 'fps'); bind('#sBrDay', 'brDay'); bind('#sAimT', 'aimToggle');
     bind('#sOpacity', 'opacity', 1); bind('#sSize', 'size', 1); bind('#sTime', 'time', 1); bind('#sRounds', 'rounds', 1);
+    this.controls = new ControlsUI(this);
     $('#sReset').onclick = () => this.confirm('Reset all progress?', 'Your level, mastery, unlocked colours and achievements will be cleared. Settings are kept.', () => { const s = this.save.settings; this.save = DEFAULT_SAVE(); this.save.settings = s; this.persist(); this.refreshProfile(); });
     this.checkRotate();
   }
@@ -360,7 +363,7 @@ class Game {
     const S = this.save.settings;
     this.audio.setVolumes(S.music, S.sfx);
     document.documentElement.style.setProperty('--op', S.opacity);
-    document.documentElement.style.setProperty('--bs', S.size);
+    document.documentElement.style.setProperty('--bs', S.size); this.controls?.applyLayout();
     if (rebuild) {
       this.setupComposer();
       if (this.arena) { const id = this.arena.id; this.arena.dispose(); this.arena = new Arena(this.scene, id, this.q, this.audio); }
@@ -624,6 +627,8 @@ class Game {
   // Android Back button: returns true when the game handled it.
   androidBack() {
     if ($('#results.show') || $('#confirm.show')) return true;
+    if (this.controls?.layer) { this.controls.closeLayout(); return true; }
+    if ($('#keys').classList.contains('show')) { this.controls.stop(); this.overlay('keys', false); return true; }
     for (const id of ['moves', 'settings', 'legends']) if ($('#' + id).classList.contains('show')) { this.overlay(id, false); if (id === 'settings') this.applySettings(true); return true; }
     if (this.brc?.back()) return true;
     if (this.match) { this.togglePause(!$('#pause').classList.contains('show')); return true; }
@@ -813,7 +818,7 @@ class Game {
     const hero = byId(pick.id);
     this.startMatch({ mode: 'tutorial', arena: 'temple', noKO: true, noTimer: true, infinite: false, rounds: 99, p1: { def: hero, skin: pick.skin, ctrl: { type: 'human', player: 0 } }, p2: { def: byId(hero.id === 'vajra' ? 'suryaveer' : 'vajra'), skin: 1, ctrl: { type: 'dummy', mode: 'stand' } } });
     const k = isTouch;
-    const K = (key, btn) => `<kbd>${k ? btn : key}</kbd>`;
+    const K = (key, btn) => `<kbd>${k ? btn : esc(keyText(key))}</kbd>`;
     this.tut = {
       i: 0, n: 0, steps: [
         { t: `Move with ${K('A / D', 'the left stick')}. Walk up to the dummy.`, need: 1, check: (m) => Math.hypot(m.fighters[0].pos.x - m.fighters[1].pos.x, m.fighters[0].pos.z - m.fighters[1].pos.z) < 1.8 },
@@ -870,7 +875,7 @@ class Game {
   // ---------------------------------------------------------------- legends + moves
   showMoves(def) {
     if (!def) return;
-    const k = (key, btn) => isTouch ? btn : key;
+    const k = (key, btn) => isTouch ? btn : keyText(key);
     const m = def.moves;
     const lightN = m.L4 ? 4 : 3;
     const rows = [

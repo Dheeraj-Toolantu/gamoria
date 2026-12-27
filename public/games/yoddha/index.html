@@ -343,6 +343,23 @@ details.brRules summary{cursor:pointer;color:var(--gold);font-weight:700}
 #brCross{position:absolute;left:50%;top:50%;width:26px;height:26px;margin:-13px;border-radius:50%;border:2px solid rgba(255,255,255,.75);opacity:0;transition:opacity .15s}
 #brCross.on{opacity:.9}#brCross.lock{border-color:#ff5050;box-shadow:0 0 10px #ff5050}
 #brCross::after{content:'';position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px;border-radius:50%;background:#fff}
+/* Aiming scope: a four-tick reticle over the shoulder view; .glass is the long scope (dark outside the lens) */
+#brScope{position:fixed;inset:0;pointer-events:none;opacity:0;--rc:#fff}#brScope.on{opacity:1}#brScope.hit{--rc:#ff3b3b}#brScope.far{--rc:#ffb43a}
+#brScope b{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px;filter:drop-shadow(0 0 1.5px #000);background:linear-gradient(var(--rc),var(--rc)) 50% 0/2px 16px,linear-gradient(var(--rc),var(--rc)) 50% 100%/2px 16px,linear-gradient(var(--rc),var(--rc)) 0 50%/16px 2px,linear-gradient(var(--rc),var(--rc)) 100% 50%/16px 2px,radial-gradient(circle,var(--rc) 0 2px,transparent 2.6px);background-repeat:no-repeat}
+#brScope i{position:absolute;inset:0;display:none}
+#brScope.glass i{display:block;background:radial-gradient(circle at 50% 50%,transparent 0 43vh,#000 43.6vh)}
+#brScope.glass i::after{content:'';position:absolute;left:50%;top:50%;width:86vh;height:86vh;transform:translate(-50%,-50%);border-radius:50%;box-shadow:inset 0 0 50px rgba(0,0,0,.75);background:linear-gradient(rgba(0,0,0,.75),rgba(0,0,0,.75)) 50% 50%/1px 100% no-repeat,linear-gradient(rgba(0,0,0,.75),rgba(0,0,0,.75)) 50% 50%/100% 1px no-repeat}
+#brScopeInfo{position:absolute;left:50%;top:calc(50% + 40px);transform:translateX(-50%);padding:2px 10px;border-radius:99px;background:rgba(10,6,14,.6);font-size:14px;font-weight:700;color:var(--rc);white-space:nowrap}
+#brScopeInfo b{position:static;display:inline;margin:0;background:none;filter:none}
+.brTag.aimed{color:#fff}.brTag.aimed em{font-style:normal;color:#ffd27a}.brTag.aimed::after{content:'';display:block;margin:3px auto 0;width:0;border:6px solid transparent;border-top-color:#ff3b3b;border-bottom:0;filter:drop-shadow(0 0 2px #000)}
+/* keep the view clear while aiming: the scope shows who you are looking at */
+body.brscope :is(#brFoe,#brLoc,#brArea){opacity:0 !important}body.brscope.brtouch :is(#brInvWrap,#brSkills,#brToast){visibility:hidden}
+/* Controls settings */
+.kKey{min-height:40px}.kKey small{opacity:.6}.kKey.wait{border-color:var(--gold);color:var(--gold)}
+#layoutBar{display:none;position:fixed;left:max(12px,env(safe-area-inset-left));top:max(10px,env(safe-area-inset-top));z-index:62;width:min(440px,46vw);padding:10px 14px;text-align:center;border-radius:12px;background:#1a0e10;border:1px solid rgba(242,193,78,.5)}
+body.layoutEdit #layoutBar{display:block}
+#touch.editing,#brTouch.editing{display:block;z-index:60;pointer-events:auto;opacity:1;background:rgba(8,4,10,.82)}
+.editing .tb,body.brtouch #brTouch.editing .tb[data-act=brUse]{display:grid !important;cursor:grab;box-shadow:0 0 0 2px rgba(242,193,78,.6)}
 #brHurt{position:absolute;left:50%;top:50%;width:min(50vh,300px);height:min(50vh,300px);transform:translate(-50%,-50%);border-radius:50%;border-top:6px solid rgba(255,40,40,.8);opacity:0;pointer-events:none}
 #brSkills{display:flex;gap:10px;justify-content:center;font-size:13px;font-weight:700;text-shadow:0 1px 2px #000}#brSkills span{opacity:.6;display:flex;align-items:center;gap:4px}#brSkills span.ok{opacity:1;color:#ffe2a0}#brSkills span.astra{color:#ff9ae6}#brSkills kbd{font-family:inherit;font-size:11px;padding:0 5px;border-radius:3px;background:rgba(242,193,78,.2);border:1px solid rgba(242,193,78,.6)}#brSkills i{font-style:normal;color:var(--dim)}
 #brAstra{height:6px;background:rgba(0,0,0,.6);border-radius:3px;overflow:hidden;border:1px solid rgba(255,120,220,.4)}#brAstra i{display:block;height:100%;width:0;background:linear-gradient(90deg,#a04aff,#ff5ad0,#ffd27a);transition:width .2s}#brAstra.full{box-shadow:0 0 10px #ff5ad0;animation:blink 1s infinite}
@@ -380,6 +397,7 @@ details.brRules summary{cursor:pointer;color:var(--gold);font-weight:700}
 #brTouch .tb.brx{font-size:12px;opacity:.9}
 #brTouch .tb[data-act=brUse].ready{border-color:var(--gold);box-shadow:0 0 14px var(--gold);background:radial-gradient(circle,rgba(255,215,120,.45),rgba(0,0,0,.4))}
 #brTouch .tb[data-act=light]{border-color:var(--gold)}
+#brTouch .tb[data-act=brAim]{border-color:#ff7a6a}#brTouch .tb[data-act=brAim].ready{background:radial-gradient(circle,rgba(255,90,70,.6),rgba(0,0,0,.4));box-shadow:0 0 14px #ff5a46}
 .brPop{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:45;display:none}.brPop.show{display:block}
 #brLore,#brTrade{width:min(440px,90vw)}
 /* ---- Rann Bhoomi skin: the AR kite game's look (deep violet-blue, glass cards, gold 3D pill buttons) ---- */
@@ -656,13 +674,13 @@ body.brtouch #brTouch .tb[data-act=brUse]{display:none}body.brtouch #brTouch .tb
   <div class="brSide">
     <div class="top"><button class="back" id="brBack">Back</button></div>
     <h2 class="rbTitle">RANN BHOOMI</h2>
-    <p class="note" style="margin:0">Move the map so the gold square covers the 5 km area you want. Smart battle conversion turns its roads, stations, parks, rivers and hills into a fantasy battlefield for up to 24 warriors.</p>
+    <p class="note" style="margin:0">Move the map so the gold square covers the 5 km area you want. Smart battle conversion turns its roads, stations, parks, rivers and hills into a fantasy battlefield for up to 100 warriors.</p>
     <h3 style="font-family:Rajdhani;font-size:14px;letter-spacing:.12em;color:var(--gold);margin-top:6px">YOUR WARRIOR</h3>
     <div class="brPicks" id="brPicks"></div>
     <h3 style="font-family:Rajdhani;font-size:14px;letter-spacing:.12em;color:var(--gold);margin-top:6px">BATTLEFIELD THEME</h3>
     <div class="brThemes" id="brThemes" role="radiogroup" aria-label="Battlefield theme"></div>
     <div class="set"><label for="brSanct">Places of worship and heritage</label><select id="brSanct"><option value="neutral">Neutral sanctuaries (no fighting)</option><option value="exclude">Excluded from the play area</option></select></div>
-    <div class="set"><label for="brBots">CPU warriors</label><select id="brBots"><option>7</option><option>11</option><option selected>15</option><option>19</option><option>23</option></select></div>
+    <div class="set"><label for="brBots">Warriors in the battle<br><small class="note">you, your friends and CPU warriors</small></label><select id="brBots"><option value="7">8</option><option value="11">12</option><option value="15">16</option><option value="19">20</option><option value="23">24</option><option value="31">32</option><option value="49">50</option><option value="74">75</option><option value="99" selected>100</option></select></div>
     <details class="brRules"><summary>Conversion rules (real feature → fantasy)</summary><div id="brRules"></div></details>
     <div class="row" style="justify-content:stretch;flex-wrap:wrap">
       <button class="btn main" id="brGenerate" style="flex:1">Generate battlefield</button>
@@ -693,12 +711,12 @@ body.brtouch #brTouch .tb[data-act=brUse]{display:none}body.brtouch #brTouch .tb
 <section id="brHud" class="screen">
   <div class="tl"><div class="brStat"><span title="Warriors alive">👥 <b id="brAlive">0</b></span><span title="Your defeats">⚔ <b id="brKills">0</b></span></div><div id="brZone"></div></div>
   <button id="brPauseBtn">Menu</button>
-  <div id="brMiniWrap"><canvas id="brMini" width="180" height="180"></canvas><button id="brMapBtn">Map (M)</button><div id="brFeed"></div></div>
+  <div id="brMiniWrap"><canvas id="brMini" width="180" height="180"></canvas><button id="brMapBtn">Map</button><div id="brFeed"></div></div>
   <div id="brLoc" aria-live="polite"></div><div id="brArea"></div>
   <div id="brToast"></div>
   <div id="brHint"></div>
   <div id="brPlace"></div>
-  <div id="brCross"></div><div id="brHurt"></div>
+  <div id="brCross"></div><div id="brScope"><i></i><b></b><span id="brScopeInfo"></span></div><div id="brHurt"></div>
   <div id="brPrompt"></div>
   <div id="brCombo"></div>
   <div id="brFoe"></div>
@@ -720,13 +738,15 @@ body.brtouch #brTouch .tb[data-act=brUse]{display:none}body.brtouch #brTouch .tb
   <button class="tb" data-act="special" style="--s:54px;--r:40px;--b:172px">Special</button>
   <button class="tb" data-act="ult" style="--s:56px;--r:116px;--b:152px">Astra</button>
   <!-- battle royale extras -->
+  <button class="tb brx" data-act="brAim" style="--s:58px;--r:174px;--b:206px">Aim</button>
+  <button class="tb brx" data-act="brZoom" style="--s:46px;--r:240px;--b:206px;display:none">Zoom</button>
   <button class="tb brx" data-act="brUse" style="--s:54px;--r:176px;--b:84px">Pick up</button>
   <button class="tb brx" data-act="brRelic" style="--s:48px;--r:190px;--b:150px">Relic</button>
   <button class="tb brx util" data-act="brHeal" style="--s:46px;--r:244px;--b:12px">Heal</button>
   <button class="tb brx util" data-act="brSwap" style="--s:46px;--r:244px;--b:70px">Swap</button>
   <button class="tb brx util" data-act="brThrow" style="--s:46px;--r:244px;--b:128px;display:none">Throw</button>
 </section>
-<div id="brMapBig"><canvas></canvas><p>Click the map to place a marker · M or tap outside to close</p></div>
+<div id="brMapBig"><canvas></canvas><p>Click the map to place a marker · tap outside to close</p></div>
 <div id="brLore" class="brPop panel"><h3 style="color:var(--gold);font-size:26px"></h3><p></p><div class="row"><button class="btn main" onclick="this.closest('.brPop').classList.remove('show')">Close</button></div></div>
 <div id="brTrade" class="brPop panel"><h3 style="color:var(--gold);font-size:26px">Royal Bazaar</h3><div class="list plist"></div><div class="row"><button class="btn main" onclick="this.closest('.brPop').classList.remove('show')">Done</button></div></div>
 <section id="brPause" class="screen overlay"><div class="panel">
@@ -773,9 +793,19 @@ body.brtouch #brTouch .tb[data-act=brUse]{display:none}body.brtouch #brTouch .tb
   <div class="set"><label for="sSize">Touch button size</label><input type="range" id="sSize" min="0.75" max="1.35" step="0.05"></div>
   <div class="set"><label for="sTime">Round time</label><select id="sTime"><option value="45">45 seconds</option><option value="60">60 seconds</option><option value="90">90 seconds</option><option value="0">Unlimited</option></select></div>
   <div class="set"><label for="sRounds">Rounds to win</label><select id="sRounds"><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></div>
-  <div class="set"><span>Controls</span><span class="note">P1: WASD move · J light · K heavy · L block · Shift dodge · Space jump · U special · I astra. P2: arrows · Numpad 1–6, 0 (or , . / ; ' Enter, Right Shift). Gamepad: X light, Y heavy, A jump, B dodge, LB block, RB special, RT astra.</span></div>
+  <div class="set"><label for="sAimT">Rann Bhoomi: press aim once instead of holding it</label><input type="checkbox" id="sAimT"></div>
+  <div class="set"><span>Controls<br><small class="note">Gamepad: X light, Y heavy, A jump, B dodge, LB block, RB special, RT astra, LT aim in Rann Bhoomi</small></span><span style="display:flex;flex-wrap:wrap;gap:8px"><button class="btn" id="sKeys">Change keys</button><button class="btn" id="sLayout">Move touch buttons</button></span></div>
   <div class="row"><button class="btn" id="sReset">Reset progress</button><button class="btn main" data-close>Done</button></div>
 </div></section>
+
+<section id="keys" class="screen overlay"><div class="panel">
+  <h2>Change keys</h2>
+  <div id="kTabs" class="row" style="justify-content:flex-start;flex-wrap:wrap;margin-top:0"></div>
+  <p class="note" id="kNote" role="status" style="min-height:1.4em"></p>
+  <div id="kList"></div>
+  <div class="row"><button class="btn" id="kReset">Reset all keys</button><button class="btn main" id="kDone">Done</button></div>
+</div></section>
+<div id="layoutBar"><b id="lTitle"></b><div class="row" style="margin:0;justify-content:center;flex-wrap:wrap"><button class="btn" id="lSwitch"></button><button class="btn" id="lReset">Reset</button><button class="btn main" id="lDone">Done</button></div></div>
 
 <section id="results" class="screen overlay"><div class="panel" id="resPanel"></div></section>
 <section id="legends" class="screen overlay"><div class="panel" id="legPanel" style="width:min(760px,96vw)"></div></section>

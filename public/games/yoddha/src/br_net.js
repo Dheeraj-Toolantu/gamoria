@@ -96,8 +96,20 @@ export class BRNet {
 
 // ------------------------------------------------------------------ snapshots
 // Public state of every warrior, the barrier, projectiles, the kill feed and recent events.
+// With up to 100 warriors, those near a player go out every time and the far ones take turns (each about
+// twice a second); events far from every player are left out unless they matter to everyone.
+const FAR = 170, TURNS = 6;
+const ALWAYS = new Set(['kill', 'win', 'zone', 'lootAdd', 'lootDel']);
 export function packSnapshot(sim, events) {
-  const P = sim.players.map((p) => [p.id, r1(p.x), r2(p.y), r1(p.z), r2(p.yaw), r1(p.vx), r1(p.vz), Math.ceil(p.hp), Math.round(p.st), p.state, p.alive ? 1 : 0,
+  const turn = sim.snapN = (sim.snapN || 0) + 1, people = sim.players.filter((p) => p.kind === 'human');
+  const nearAny = (x, z) => people.some((h) => Math.abs(h.x - x) < FAR && Math.abs(h.z - z) < FAR), hot = new Set();
+  const list = sim.players.filter((p, i) => {
+    const near = p.kind === 'human' || (p.alive && nearAny(p.x, p.z)); if (near) hot.add(p.id);
+    const died = !p.alive && !p.deathSent; if (died) p.deathSent = true;
+    return near || died || turn === 1 || (turn + i) % TURNS === 0;
+  });
+  events = events.filter((e) => ALWAYS.has(e.type) || (e.type === 'msg' ? people.some((h) => h.id === e.pid) : e.pid ? hot.has(e.pid) || people.some((h) => h.id === e.by) : e.x === undefined || nearAny(e.x, e.z)));
+  const P = list.map((p) => [p.id, r1(p.x), r2(p.y), r1(p.z), r2(p.yaw), r1(p.vx), r1(p.vz), Math.ceil(p.hp), Math.round(p.st), p.state, p.alive ? 1 : 0,
     p.act ? [p.act.type, r2(p.act.t), r2(p.act.wind || 0), r2(p.act.dur), p.act.heavy ? 1 : 0, p.act.fam || p.act.el || p.act.kind || '', p.act.pose || ''] : 0,
     p.blocking ? 1 : 0, r2(p.stun), p.swim ? 1 : 0, p.glide ? 1 : 0, p.kills, p.place, p.cur, p.weapons.map((w) => w?.id || 0), p.shield?.id || 0, p.maxHp, p.channel ? [p.channel.type, r2(p.channel.t), p.channel.dur] : 0, r2(p.downT || 0)]);
   const pr = sim.proj.map((q) => [q.id, q.type, r1(q.x), r2(q.y), r1(q.z), r1(q.vx), r1(q.vy), r1(q.vz), q.el || 0]);

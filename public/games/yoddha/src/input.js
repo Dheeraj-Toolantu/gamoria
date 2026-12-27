@@ -1,12 +1,13 @@
 // Keyboard (two players), on-screen touch controls and gamepads.
 // Each player state: x (screen right), y (screen up / into the scene) and buttons.
+import { KEYS, isBound } from './keys.js';
 const ACTIONS = ['light', 'heavy', 'block', 'dodge', 'jump', 'special', 'ult'];
-export const KEYMAP = [
-  { up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'], light: ['KeyJ'], heavy: ['KeyK'], block: ['KeyL'], dodge: ['ShiftLeft'], jump: ['Space'], special: ['KeyU'], ult: ['KeyI'] },
-  { up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'], light: ['Numpad1', 'Comma'], heavy: ['Numpad2', 'Period'], block: ['Numpad3', 'Slash'], dodge: ['Numpad0', 'ShiftRight'], jump: ['Numpad5', 'Enter'], special: ['Numpad4', 'Semicolon'], ult: ['Numpad6', 'Quote'] },
-];
-// When only one human is playing, they can also use the arrow keys.
+// The bindings live in keys.js (players can change them in Settings).
+export const KEYMAP = [KEYS.p1, KEYS.p2];
+// When only one human is playing, they can also use the arrow keys (unless they gave them another job).
 const SOLO_EXTRA = { up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'] };
+const usedSolo = (c) => [KEYS.p1, KEYS.br].some((set) => Object.values(set).some((L) => L.includes(c)));
+const typing = (e) => !!e.target.closest?.('input,select,textarea');
 
 export class Input {
   constructor() {
@@ -14,7 +15,8 @@ export class Input {
     this.touch = { x: 0, y: 0 }; this.touchBtn = {};
     this.solo = true;
     addEventListener('keydown', (e) => {
-      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Quote', 'Slash'].includes(e.code)) e.preventDefault();
+      if (typing(e)) return;
+      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Quote', 'Slash'].includes(e.code) || (isBound(e.code) && !e.ctrlKey && !e.metaKey && !/^(Enter|Key|Digit)/.test(e.code))) e.preventDefault();
       this.keys.add(e.code); this.lastDevice = 'keys';
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
@@ -26,7 +28,7 @@ export class Input {
     const s = { x: 0, y: 0 };
     const map = KEYMAP[player];
     const extra = this.solo && player === 0 ? SOLO_EXTRA : {};
-    const k = (n) => this.any(map[n]) || this.any(extra[n]);
+    const k = (n) => this.any(map[n]) || (extra[n] && !usedSolo(extra[n][0]) && this.any(extra[n]));
     s.x = (k('right') ? 1 : 0) - (k('left') ? 1 : 0);
     s.y = (k('up') ? 1 : 0) - (k('down') ? 1 : 0);
     for (const a of ACTIONS) s[a] = k(a);
@@ -42,7 +44,7 @@ export class Input {
       const B = (i) => pad.buttons[i] && pad.buttons[i].pressed;
       if (B(14)) s.x = -1; if (B(15)) s.x = 1; if (B(12)) s.y = 1; if (B(13)) s.y = -1;
       s.light = s.light || B(2); s.heavy = s.heavy || B(3); s.jump = s.jump || B(0); s.dodge = s.dodge || B(1);
-      s.block = s.block || B(4) || B(6); s.special = s.special || B(5); s.ult = s.ult || B(7);
+      s.block = s.block || B(4) || (B(6) && !this.brMode); s.aim = B(6); s.zoom = B(11); s.special = s.special || B(5); s.ult = s.ult || B(7);
       if (B(9)) this.padPause = true;
     }
     return s;

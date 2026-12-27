@@ -14,7 +14,7 @@ export const RULES_VERSION = 'br-rules-1.0.0';
 export const FEATURES = [
   { key: 'arterial', kind: 'road', real: 'Primary / arterial roads', fn: 'Main traversal routes and rotation corridors', notes: 'Readable width; gates, milestones and cover along the route.', width: 9 },
   { key: 'local', kind: 'road', real: 'Local roads / lanes', fn: 'Shortcuts, ambush routes and exploration', notes: 'Dead ends are joined to the network so lanes never trap players.', width: 5 },
-  { key: 'highway', kind: 'road', real: 'Highways', fn: 'Fast rotations (no vehicles)', notes: 'Long sightlines are broken with ruins, rocks and arches.', width: 13 },
+  { key: 'highway', kind: 'road', real: 'Highways', fn: 'Fast rotations, with cars along the way', notes: 'Long sightlines are broken with ruins, rocks and arches.', width: 13 },
   { key: 'railway', kind: 'poi', real: 'Railway stations', fn: 'Weapon and armour loot hub', notes: 'Fictional armoury hall; no rail operations are reproduced.', risk: 3 },
   { key: 'metro', kind: 'poi', real: 'Metro stations', fn: 'High-value loot and underground route', notes: 'Fictional vault; tunnels link vaults to each other, not to real lines.', risk: 4 },
   { key: 'hospital', kind: 'poi', real: 'Hospitals / clinics', fn: 'Health recovery and support items', notes: 'Entirely fictional healing cave. Never a combat target; no medical advice.', risk: 1 },
@@ -123,7 +123,7 @@ export const DEFAULT_BR_OPTIONS = {
   theme: 'itihasa',
   sanctuary: 'neutral', // neutral (non-combat, story) | exclude (removed from the play area)
   areaKm: 5,
-  bots: 15, // CPU warriors filling the match
+  bots: 99, // CPU warriors filling the match (with you: 100)
   scale: 0.4, // game units per real metre: 5 km becomes a 2 km battlefield
   enabled: Object.fromEntries(FEATURES.map((f) => [f.key, true])),
 };
@@ -318,4 +318,5 @@ export const TRADES = [
   { give: { mudra: 30, cloth: 2 }, get: 'kavach_r', label: 'Scale kavach' },
 ];
 
-export const BOTS = ['Arjun', 'Meera', 'Kabir', 'Devika', 'Rohan', 'Ishani', 'Vikram', 'Tara', 'Aditya', 'Nila', 'Karan', 'Lakshmi', 'Dev', 'Asha', 'Bhim', 'Gauri', 'Yash', 'Priya', 'Arnav', 'Saanvi', 'Omkar', 'Zoya', 'Hari', 'Rani'];
+// Names for the CPU warriors: 100, so a full battlefield has no two alike.
+export const BOTS = 'Arjun Meera Kabir Devika Rohan Ishani Vikram Tara Aditya Nila Karan Lakshmi Dev Asha Bhim Gauri Yash Priya Arnav Saanvi Omkar Zoya Hari Rani Ishaan Kavya Reyansh Anika Vihaan Diya Advait Myra Atharv Kiara Shaurya Navya Rudra Pari Ayaan Sara Veer Riya Krish Anaya Neel Avni Parth Trisha Dhruv Shreya Aarush Pooja Manav Sneha Nikhil Jaya Rahul Swati Sameer Uma Tarun Vidya Ganesh Radha Imran Fatima Harsh Leela Varun Kamala Jai Padma Mohan Indira Suraj Charu Ravi Deepa Ashok Hema Gopal Bhavna Naveen Sarita Raghav Nandini Farhan Aisha Kunal Malini Siddharth Rekha Tejas Vani Ajay Mira Lokesh Chitra Pranav Usha'.split(' ');
