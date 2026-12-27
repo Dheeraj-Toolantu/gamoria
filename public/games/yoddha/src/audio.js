@@ -114,9 +114,14 @@ export class AudioEngine {
         this.play('boom');
         this.tone(t, { f: 220, f2: 55, type: 'sawtooth', vol: 0.18, dec: 1.4 }).connect(this.verb);
         break;
-      case 'bell': this.tone(t, { f: 2100, f2: 2080, type: 'sine', vol: 0.09, dec: 0.5 }); this.tone(t + 0.12, { f: 2100, f2: 2080, type: 'sine', vol: 0.07, dec: 0.45 }); break; // a cycle bell
-      case 'engine': this.tone(t, { f: 55, f2: 140, type: 'sawtooth', vol: 0.12, dec: 0.45 }); this.tone(t + 0.05, { f: 110, f2: 70, type: 'square', vol: 0.05, dec: 0.4 }); break; // a moped or car starting
-      case 'horn': this.tone(t, { f: 420, f2: 410, type: 'square', vol: 0.06, dec: 0.35 }); this.tone(t, { f: 530, f2: 520, type: 'square', vol: 0.05, dec: 0.35 }); break;
+      case 'hoof': this.tone(t, { f: 210 + Math.random() * 60, f2: 80, type: 'triangle', vol: 0.09 * p, dec: 0.05 }); this.noiseHit(t, { freq: 900 + Math.random() * 300, q: 1.4, vol: 0.1 * p, dec: 0.04 }); break;
+      case 'stomp': this.tone(t, { f: 62, f2: 32, vol: 0.3 * p, dec: 0.18 }); this.noiseHit(t, { freq: 260, type: 'lowpass', q: 0.6, vol: 0.14 * p, dec: 0.12 }); break;
+      case 'neigh': // a whinny: a high note that shakes as it falls
+        for (let i = 0; i < 9; i++) this.tone(t + i * 0.075, { f: (i < 2 ? 900 + i * 260 : 1420 - i * 85) * (i % 2 ? 1.1 : 0.94), f2: (1300 - i * 85) * (i % 2 ? 0.92 : 1.05), type: 'sawtooth', vol: 0.035 * (1 - i / 13), a: 0.012, dec: 0.085 });
+        this.noiseHit(t + 0.02, { freq: 2400, sweep: 1100, q: 2.5, vol: 0.07, a: 0.05, dec: 0.6 }); break;
+      case 'trumpet': // an elephant's call
+        for (const [f, v] of [[310, 0.09], [623, 0.06], [941, 0.035]]) { this.tone(t, { f, f2: f * 1.75, type: 'sawtooth', vol: v, a: 0.06, dec: 0.4 }).connect(this.verb); this.tone(t + 0.34, { f: f * 1.7, f2: f * 1.15, type: 'sawtooth', vol: v, a: 0.03, dec: 0.55 }).connect(this.verb); }
+        this.noiseHit(t, { freq: 1500, sweep: 2600, q: 1.8, vol: 0.09, a: 0.08, dec: 0.7 }); break;
       case 'crash': this.noiseHit(t, { freq: 600, sweep: 200, q: 0.6, vol: 0.35, dec: 0.3 }); this.tone(t, { f: 80, f2: 40, vol: 0.2, dec: 0.2 }); break;
       case 'ui': this.tone(t, { f: 660, type: 'triangle', vol: 0.08, dec: 0.08 }); break;
       case 'uiBig': this.tone(t, { f: 440, type: 'triangle', vol: 0.1, dec: 0.15 }); this.tone(t + 0.06, { f: 880, type: 'triangle', vol: 0.08, dec: 0.25 }); break;

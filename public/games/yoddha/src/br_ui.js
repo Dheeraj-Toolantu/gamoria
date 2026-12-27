@@ -6,6 +6,7 @@ import { loadArea, searchPlace, loadElevation } from './br_geo.js';
 import { loadMapLibre, WorldMap, battlefieldOverlay } from './br_worldmap.js';
 import { generateMap } from './br_mapgen.js';
 import { MAX_RIDE_SPEED } from './br_vehicles.js';
+import { warmVehicles } from './br_vehicle_models.js';
 import { BRSim } from './br_sim.js';
 import { BRView } from './br_view.js';
 import { paintField } from './br_world.js';
@@ -27,9 +28,9 @@ const HELP = () => `<b>Goal:</b> be the last warrior standing. Jump from the vim
 <b>Fighting (same as Quick fight):</b> ${key('p1', 'up')} ${key('p1', 'left')} ${key('p1', 'down')} ${key('p1', 'right')} move · ${key('p1', 'light')} light (press again to chain a 3-hit combo) · ${key('p1', 'heavy')} heavy (light then heavy launches) · ${key('p1', 'block')} block (tap just before a hit to parry) · ${key('p1', 'dodge')} dodge · ${key('p1', 'jump')} jump / leave the vimana · ${key('p1', 'special')} your warrior's Special · ${key('p1', 'ult')} Astra when the meter is full.<br>
 <b>Aiming:</b> hold ${key('br', 'aim')} to aim. The view zooms in, enemies you can see are marked with their distance, and arrows, chakras and thrown weapons go exactly where the crosshair points; it turns red on a target. ${key('br', 'attack')} shoots, or throws a bhala or gada along the dotted path. ${key('br', 'zoom')} or the mouse wheel changes the zoom. You walk slower while aiming.<br>
 <b>Battle royale extras:</b> mouse to look (click to lock) · ${key('br', 'attack')} attack · ${key('br', 'power')} heavy attack · ${key('br', 'use')} use / pick up / ride · ${key('br', 'throw')} throw your bhala or gada · ${key('br', 'swap')} swap weapon · ${key('br', 'relic')} relic power · ${key('br', 'heal')} heal · ${key('br', 'map')} map. Change any key in Settings → Change keys.<br>
-<b>Touch:</b> the Quick fight buttons in an arc around Light, with Aim, Pick up (Ride / Get off near a vehicle), Relic, Heal, Swap and Throw beside them; tap Aim to open and close the scope, drag the right side to look. Move the buttons in Settings → Move touch buttons.<br>
+<b>Touch:</b> the Quick fight buttons in an arc around Light, with Aim, Pick up (Ride / Get off near a chariot), Relic, Heal, Swap and Throw beside them; tap Aim to open and close the scope, drag the right side to look. Move the buttons in Settings → Move touch buttons.<br>
 <b>Houses:</b> walk in through the doors; the roof lifts away inside. Rooms hold loot on their rugs, and walls protect: no swing, arrow, throw, relic or Astra passes between inside and outside.<br>
-<b>Vehicles:</b> bicycles, tricycles, Luna mopeds and cars stand along the roads. ${key('br', 'use')} to ride, steer with the stick, fastest on roads. A hit knocks you off a cycle or moped; a car takes half the damage and rams warriors in its way.<br>
+<b>Chariots:</b> horse chariots, two-horse chariots and elephant chariots stand along the roads. ${key('br', 'use')} to ride, steer with the stick, fastest on roads. The one-horse chariot is quick, but a hit knocks you off; the two-horse one is the fastest and takes half the damage; the elephant is slow, takes a third and tramples warriors in its way.<br>
 <b>Weapons:</b> swords are fast, gadas break guards, a dhal shield parries, spears out-reach but feel cramped indoors, a bhala or gada can be thrown (${key('br', 'throw')}) and picked up again where it lands, bows need arrows, chakras return, relics call fire, water, wind or thunder.<br>
 <b>Real map:</b> the top strip shows the real area and road you are on; street names float over nearby roads, and the minimap and big map carry the real names.<br><b>Places:</b> armouries and vaults hold weapons, healing caves restore you, gurukuls train you, bazaars trade, forges upgrade, sanctuaries are peaceful, the colosseum guardian guards a mythic reward.`;
 
@@ -157,6 +158,7 @@ export class BattleRoyale {
       const opts = { ...this.opts, enabled: { ...this.opts.enabled } };
       this.qUsed = this.qualityUsed();
       const map = generateMap(features, opts, this.qUsed, seed);
+      warmVehicles((this.g.q?.detail ?? 1) < 1);
       if (ac.signal.aborted) return;
       this.features = features; this.map = map; this.seed = seed; this.mapOpts = opts;
       status(`Done in ${map.report.ms} ms (attempt ${map.report.attempt + 1}). Data: ${features.source === 'worldmap' ? 'the world map (OpenStreetMap)' : features.source === 'osm' ? 'OpenStreetMap' : 'fictional land (map servers unreachable or area empty)'}.`, 1);

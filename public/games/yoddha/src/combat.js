@@ -479,17 +479,14 @@ export class Fighter {
     this.lean = (this.lean || 0) + (want - (this.lean || 0)) * Math.min(1, dt * 8);
     o[n + 3] += this.lean;
   }
-  // Riding: pedalling legs on a cycle, hands on the bars, a lean into turns.
-  rideCycle(o, n, dt, speed) {
-    if (this.pedal) {
-      this.gait += dt * speed * 1.6; const s = Math.sin(this.gait), c = Math.cos(this.gait);
-      o[11 * 3] += s * 0.32; o[12 * 3] += c * 0.32 + 0.05; o[14 * 3] -= s * 0.32; o[15 * 3] -= c * 0.32 - 0.05;
-    }
+  // Riding a chariot: braced against the turns, swaying a little with the wheels.
+  rideSway(o, n, dt, speed) {
+    this.gait += dt * (2 + speed * 0.9);
     const yr = this.lastYaw == null ? 0 : Math.atan2(Math.sin(this.yaw - this.lastYaw), Math.cos(this.yaw - this.lastYaw)) / Math.max(dt, 1e-3);
     this.lastYaw = this.yaw;
-    const want = this.ridePose === 'rideCar' ? 0 : THREE.MathUtils.clamp(-yr * speed * 0.03, -0.35, 0.35);
+    const want = THREE.MathUtils.clamp(-yr * speed * 0.008, -0.12, 0.12);
     this.lean = (this.lean || 0) + (want - (this.lean || 0)) * Math.min(1, dt * 6);
-    o[n + 3] += this.lean;
+    o[n + 3] += this.lean + Math.sin(this.gait) * 0.006 * Math.min(1, speed / 5);
   }
   animate(dt, opp) {
     this.time += dt;
@@ -518,7 +515,7 @@ export class Fighter {
       case 'land': tgt = P.land; rate = 30; break;
       case 'victory': ({ tgt, rate } = this.victoryPose(dt)); break;
       case 'outro': tgt = P.salute; rate = 5; break;
-      case 'ride': tgt = P[this.ridePose] || P.rideMoped; rate = 12; break;
+      case 'ride': tgt = P.rideChariot; rate = 12; break;
       case 'walk': if (this.runStyle) { const sp = Math.hypot(this.vel.x, this.vel.z); if (sp > 2.4) { tgt = P.run; rate = 8; } } break;
     }
     blend(this.cur, tgt, 1 - Math.exp(-rate * dt));
@@ -529,7 +526,7 @@ export class Fighter {
     o[2 * 3] += br * 0.025; o[n] += br * 0.008;
     const speed = Math.hypot(this.vel.x, this.vel.z);
     if (st === 'walk' && this.onGround && this.runStyle) this.runCycle(o, n, dt, speed);
-    else if (st === 'ride') this.rideCycle(o, n, dt, speed);
+    else if (st === 'ride') this.rideSway(o, n, dt, speed);
     else if (st === 'walk' && this.onGround) {
       this.gait += dt * (5 + speed * 2.2);
       const s = Math.sin(this.gait), k = Math.min(1, speed / 2.5);

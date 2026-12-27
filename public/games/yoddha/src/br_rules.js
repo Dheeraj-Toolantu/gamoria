@@ -14,7 +14,7 @@ export const RULES_VERSION = 'br-rules-1.0.0';
 export const FEATURES = [
   { key: 'arterial', kind: 'road', real: 'Primary / arterial roads', fn: 'Main traversal routes and rotation corridors', notes: 'Readable width; gates, milestones and cover along the route.', width: 9 },
   { key: 'local', kind: 'road', real: 'Local roads / lanes', fn: 'Shortcuts, ambush routes and exploration', notes: 'Dead ends are joined to the network so lanes never trap players.', width: 5 },
-  { key: 'highway', kind: 'road', real: 'Highways', fn: 'Fast rotations, with cars along the way', notes: 'Long sightlines are broken with ruins, rocks and arches.', width: 13 },
+  { key: 'highway', kind: 'road', real: 'Highways', fn: 'Fast rotations, with chariots along the way', notes: 'Long sightlines are broken with ruins, rocks and arches.', width: 13 },
   { key: 'railway', kind: 'poi', real: 'Railway stations', fn: 'Weapon and armour loot hub', notes: 'Fictional armoury hall; no rail operations are reproduced.', risk: 3 },
   { key: 'metro', kind: 'poi', real: 'Metro stations', fn: 'High-value loot and underground route', notes: 'Fictional vault; tunnels link vaults to each other, not to real lines.', risk: 4 },
   { key: 'hospital', kind: 'poi', real: 'Hospitals / clinics', fn: 'Health recovery and support items', notes: 'Entirely fictional healing cave. Never a combat target; no medical advice.', risk: 1 },
