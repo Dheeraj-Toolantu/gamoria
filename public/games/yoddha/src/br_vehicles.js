@@ -15,9 +15,11 @@ export const VEHICLES = {
 export const VEHICLE_KINDS = Object.keys(VEHICLES);
 export const MAX_RIDE_SPEED = 22;
 
-// One vehicle every 100 to 700 metres of real road, at random. The battlefield is drawn smaller than
+// One chariot every 800 to 2600 metres of real road, at random: about 40 for 100 warriors, so finding one matters. The battlefield is drawn smaller than
 // the real map (5 km becomes 2 km), so that is `scale` times as many game units.
-export const VEHICLE_GAP = [100, 700];
+export const VEHICLE_GAP = [800, 2600];
+// and never closer together than this (game units), also across neighbouring roads
+const APART = 110;
 // Standing along the road edges, more war chariots on the big roads and more one-horse ones
 // in the lanes. The same seed gives the same chariots on every device, whatever its graphics quality.
 export function placeVehicles(map, seed, scale = 0.4) {
@@ -26,7 +28,7 @@ export function placeVehicles(map, seed, scale = 0.4) {
     for (let dz = -r; dz <= r; dz += 2) for (let dx = -r; dx <= r; dx += 2) {
       const k = map.idx(x + dx, z + dz); if (k < 0 || map.block[k] || map.home[k] || map.zone[k] === Z.WATER || map.zone[k] === Z.EXCLUDED || map.zone[k] === Z.SANCT || map.h[k] < 0.2) return false;
     }
-    return !out.some((v) => Math.hypot(v.x - x, v.z - z) < 14);
+    return !out.some((v) => Math.hypot(v.x - x, v.z - z) < APART);
   };
   // All the roads one after the other, as one long line of straight pieces: many short lanes together
   // get as many vehicles as one long road.
