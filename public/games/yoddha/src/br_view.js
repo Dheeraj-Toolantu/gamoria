@@ -9,7 +9,7 @@ import { PLANE_Y, lobPitch } from './br_sim.js';
 import { KEYS, keyName } from './keys.js';
 import { Z } from './br_mapgen.js';
 import { itemModel, modelPose, itemTag } from './br_items.js';
-import { VEHICLES } from './br_vehicles.js';
+import { VEHICLES, drawVehicleIcon } from './br_vehicles.js';
 import { vehicleModel, animateVehicle, disposeVehicle, warmVehicles, WHEEL_R } from './br_vehicle_models.js';
 // Warriors are drawn larger than in the arena so they read well on the open battlefield (the
 // simulation's reach and hit boxes are unchanged).
@@ -234,7 +234,7 @@ export class BRView {
     for (const v of sim.vehicles || []) {
       const d = Math.hypot(v.x - c.x, v.z - c.z); let m = this.vehMeshes.get(v.id);
       const drop = () => { this.scene.remove(m); disposeVehicle(m.userData.body); this.vehMeshes.delete(v.id); };
-      if (d > (m ? 170 : 150)) { if (m) drop(); continue; }
+      if (d > (m ? 240 : 220)) { if (m) drop(); continue; }
       // close up the full model, further away (and always at low detail) a light one
       const far = (this.g.q?.detail ?? 1) < 1 || d > (m && !m.userData.far ? 48 : this.g.q?.detail > 1 ? 42 : 24);
       if (!m || m.userData.far !== far) {
@@ -852,6 +852,21 @@ export class BRView {
       b.innerHTML = `<small>Entering</small>${esc(w.area)}`; b.classList.remove('on'); void b.offsetWidth; b.classList.add('on');
     }
   }
+  // The free chariots. On the minimap the nearest one out of view waits at the rim, with its distance.
+  drawVehicles(g, s, cx, cz, size, big) {
+    const L = this.local, r = big ? size / 72 : 9, R = size / 2; let near = null, nd = 1e9;
+    for (const v of this.sim.vehicles || []) {
+      if (v.rider != null) continue;
+      const [x, y] = this.mapXY(v.x, v.z, s, cx, cz, size), d = Math.hypot(x - R, y - R);
+      if (big || d < R - r * 0.6) drawVehicleIcon(g, x, y, r, v.kind);
+      if (d < nd) { nd = d; near = v; }
+    }
+    if (big || !near || nd < R - r * 0.6 || L?.ride != null || this.focus().state !== 'ground') return;
+    const [x, y] = this.mapXY(near.x, near.z, s, cx, cz, size), a = Math.atan2(y - R, x - R), ex = R + Math.cos(a) * (R - r - 5), ey = R + Math.sin(a) * (R - r - 5);
+    drawVehicleIcon(g, ex, ey, r, near.kind);
+    const t = Math.round(nd / s) + ' m', tx = R + Math.cos(a) * (R - r - 27), ty = R + Math.sin(a) * (R - r - 22);
+    g.font = '800 13px Rajdhani, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.lineWidth = 4; g.strokeStyle = 'rgba(20,10,40,.9)'; g.strokeText(t, tx, ty); g.fillStyle = '#ffe08a'; g.fillText(t, tx, ty);
+  }
   drawMini() {
     const g = this.mm, size = g.canvas.width, src = this.world.groundCanvas, sim = this.sim, L = this.focus();
     const me = L.state === 'plane' ? sim.planePos() : L;
@@ -859,6 +874,7 @@ export class BRView {
     g.fillStyle = '#223'; g.fillRect(0, 0, size, size);
     g.drawImage(src, (me.x - view / 2 + this.map.W / 2) * k, (me.z - view / 2 + this.map.W / 2) * k, view * k, view * k, 0, 0, size, size);
     if (L.state === 'ground') this.drawLabels(g, s, me.x, me.z, size, false);
+    this.drawVehicles(g, s, me.x, me.z, size, false);
     this.drawZoneAndMarks(g, s, me.x, me.z, size);
   }
   toggleMap(on) {
@@ -879,6 +895,7 @@ export class BRView {
         if (p.real) { const f = g.font; g.font = `500 ${Math.round(size / 95)}px system-ui, sans-serif`; g.strokeText(p.real, x, y0 + size / 75); g.fillStyle = '#fff'; g.fillText(p.real, x, y0 + size / 75); g.font = f; }
       }
     }
+    this.drawVehicles(g, s, 0, 0, size, true);
     this.drawZoneAndMarks(g, s, 0, 0, size);
   }
   mapClick(e) {

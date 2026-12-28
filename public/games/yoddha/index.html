@@ -442,6 +442,7 @@ details.brRules summary{color:#fff;font-weight:800}
 .brPin span{width:32px;height:32px;line-height:28px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:linear-gradient(180deg,#9b5cff,#6223e0);border:2px solid #fff;box-shadow:0 4px 10px rgba(0,0,0,.4);display:grid;place-items:center;font-size:16px}
 .brPin span em{transform:rotate(45deg);font-style:normal;display:block;line-height:1}
 .brPin.big span{width:40px;height:40px;background:linear-gradient(180deg,#ffe066,#ff9f0a);border-color:#fff;font-size:20px}
+.brRide{width:22px;height:22px}
 .brPin.calm span{background:linear-gradient(180deg,#34d399,#059669)}
 .brPin.minor span{width:22px;height:22px;font-size:11px;background:linear-gradient(180deg,#8a84a8,#4a4468);opacity:.9}
 .brPin b{margin-top:6px;padding:2px 8px;border-radius:999px;background:rgba(15,10,60,.82);border:1px solid rgba(255,255,255,.2);font:800 11px system-ui,sans-serif;color:#fff;text-shadow:none;text-align:center;line-height:1.2}
@@ -754,7 +755,7 @@ body.brtouch #brTouch .tb[data-act=brUse]{display:none}body.brtouch #brTouch .tb
   <button class="tb brx util" data-act="brSwap" style="--s:46px;--r:244px;--b:70px">Swap</button>
   <button class="tb brx util" data-act="brThrow" style="--s:46px;--r:244px;--b:128px;display:none">Throw</button>
 </section>
-<div id="brMapBig"><canvas></canvas><p>Click the map to place a marker · tap outside to close</p></div>
+<div id="brMapBig"><canvas></canvas><p><b style="color:#ffd23c">◉</b> Horse chariot · <b style="color:#5ab8ff">◉</b> Two-horse chariot · <b style="color:#ff9a4a">◉</b> Elephant chariot</p><p>Click the map to place a marker · tap outside to close</p></div>
 <div id="brLore" class="brPop panel"><h3 style="color:var(--gold);font-size:26px"></h3><p></p><div class="row"><button class="btn main" onclick="this.closest('.brPop').classList.remove('show')">Close</button></div></div>
 <div id="brTrade" class="brPop panel"><h3 style="color:var(--gold);font-size:26px">Royal Bazaar</h3><div class="list plist"></div><div class="row"><button class="btn main" onclick="this.closest('.brPop').classList.remove('show')">Done</button></div></div>
 <section id="brPause" class="screen overlay"><div class="panel">
