@@ -5,7 +5,7 @@ import { FEATURES, THEMES, DEFAULT_BR_OPTIONS, BOTS, RULES_VERSION, LOOT_TABLES,
 import { loadArea, searchPlace, loadElevation } from './br_geo.js';
 import { loadMapLibre, WorldMap, battlefieldOverlay } from './br_worldmap.js';
 import { generateMap } from './br_mapgen.js';
-import { MAX_RIDE_SPEED } from './br_vehicles.js';
+import { MAX_RIDE_SPEED, drawVehicleIcon } from './br_vehicles.js';
 import { warmVehicles } from './br_vehicle_models.js';
 import { BRSim } from './br_sim.js';
 import { BRView } from './br_view.js';
@@ -30,7 +30,7 @@ const HELP = () => `<b>Goal:</b> be the last warrior standing. Jump from the vim
 <b>Battle royale extras:</b> mouse to look (click to lock) · ${key('br', 'attack')} attack · ${key('br', 'power')} heavy attack · ${key('br', 'use')} use / pick up / ride · ${key('br', 'throw')} throw your bhala or gada · ${key('br', 'swap')} swap weapon · ${key('br', 'relic')} relic power · ${key('br', 'heal')} heal · ${key('br', 'map')} map. Change any key in Settings → Change keys.<br>
 <b>Touch:</b> the Quick fight buttons in an arc around Light, with Aim, Pick up (Ride / Get off near a chariot), Relic, Heal, Swap and Throw beside them; tap Aim to open and close the scope, drag the right side to look. Move the buttons in Settings → Move touch buttons.<br>
 <b>Houses:</b> walk in through the doors; the roof lifts away inside. Rooms hold loot on their rugs, and walls protect: no swing, arrow, throw, relic or Astra passes between inside and outside.<br>
-<b>Chariots:</b> horse chariots, two-horse chariots and elephant chariots stand along the roads. ${key('br', 'use')} to ride, steer with the stick, fastest on roads. The one-horse chariot is quick, but a hit knocks you off; the two-horse one is the fastest and takes half the damage; the elephant is slow, takes a third and tramples warriors in its way.<br>
+<b>Chariots:</b> horse chariots, two-horse chariots and elephant chariots stand along the roads; the wheel signs on the minimap and big map show where, and the nearest one is always marked at the edge of the minimap. ${key('br', 'use')} to ride, steer with the stick, fastest on roads. The one-horse chariot is quick, but a hit knocks you off; the two-horse one is the fastest and takes half the damage; the elephant is slow, takes a third and tramples warriors in its way.<br>
 <b>Weapons:</b> swords are fast, gadas break guards, a dhal shield parries, spears out-reach but feel cramped indoors, a bhala or gada can be thrown (${key('br', 'throw')}) and picked up again where it lands, bows need arrows, chakras return, relics call fire, water, wind or thunder.<br>
 <b>Real map:</b> the top strip shows the real area and road you are on; street names float over nearby roads, and the minimap and big map carry the real names.<br><b>Places:</b> armouries and vaults hold weapons, healing caves restore you, gurukuls train you, bazaars trade, forges upgrade, sanctuaries are peaceful, the colosseum guardian guards a mythic reward.`;
 
@@ -202,6 +202,7 @@ export class BattleRoyale {
     const g = cv.getContext('2d'); g.imageSmoothingEnabled = true; g.drawImage(paintField(map, 1024), 0, 0, cv.width, cv.height);
     const s = cv.width / map.W, X = (x) => (x + map.W / 2) * s;
     if (dots) for (const p of map.pois) { g.fillStyle = p.cat === 'stadium' ? '#ff5050' : p.neutral ? '#a0ffb0' : '#ffd98a'; g.beginPath(); g.arc(X(p.x), X(p.z), 2.5, 0, 7); g.fill(); }
+    for (const v of map.vehicles || []) drawVehicleIcon(g, X(v.x), X(v.z), 5, v.kind);
     if (dots) { g.strokeStyle = 'rgba(120,200,255,.8)'; g.lineWidth = 1.5; const z0 = map.zones[0]; g.beginPath(); g.arc(X(z0.x), X(z0.z), z0.r * s, 0, 7); g.stroke(); }
   }
 

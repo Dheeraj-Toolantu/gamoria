@@ -15,50 +15,65 @@ export const VEHICLES = {
 export const VEHICLE_KINDS = Object.keys(VEHICLES);
 export const MAX_RIDE_SPEED = 22;
 
-// One chariot every 800 to 2600 metres of real road, at random: about 40 for 100 warriors, so finding one matters. The battlefield is drawn smaller than
-// the real map (5 km becomes 2 km), so that is `scale` times as many game units.
-export const VEHICLE_GAP = [800, 2600];
-// A real city has several times more road than open land: there the gaps grow, so the count stays about this.
-const CHARIOTS = 40;
-// and never closer together than this (game units), also across neighbouring roads
+// About this many on every battlefield, spread evenly over all of it: few enough that finding one
+// matters, with one never far away, in a dense city as in open country.
+export const CHARIOTS = 40;
+// never closer together than this (game units; the 5 km battlefield is 2000 across)
 const APART = 110;
-// Standing along the road edges, more war chariots on the big roads and more one-horse ones
-// in the lanes. The same seed gives the same chariots on every device, whatever its graphics quality.
-export function placeVehicles(map, seed, scale = 0.4) {
-  const R = makeRng(seed ^ 0x7e11), out = []; let spread = 1; const gap = () => (VEHICLE_GAP[0] + R() * (VEHICLE_GAP[1] - VEHICLE_GAP[0])) * scale * spread;
+// Standing along the road edges, more war chariots on the big roads and more one-horse ones in the
+// lanes; in open country without roads, on the grass or in a clearing. The same seed gives the same chariots on every
+// device, whatever its graphics quality.
+export function placeVehicles(map, seed) {
+  const R = makeRng(seed ^ 0x7e11), out = [], H = map.W / 2;
   const free = (x, z, r) => {
     for (let dz = -r; dz <= r; dz += 2) for (let dx = -r; dx <= r; dx += 2) {
       const k = map.idx(x + dx, z + dz); if (k < 0 || map.block[k] || map.home[k] || map.zone[k] === Z.WATER || map.zone[k] === Z.EXCLUDED || map.zone[k] === Z.SANCT || map.h[k] < 0.2) return false;
     }
-    return !out.some((v) => Math.hypot(v.x - x, v.z - z) < APART);
+    return true;
   };
-  // All the roads one after the other, as one long line of straight pieces: many short lanes together
-  // get as many vehicles as one long road.
-  const legs = []; let len = 0;
+  const alone = (x, z, d) => !out.some((v) => Math.hypot(v.x - x, v.z - z) < d);
+  // Every spot along the roads of the battlefield (the roads run on outside it), in random order.
+  const spots = [], STEP = 9;
   for (const r of map.roads) for (let i = 2; i < r.pts.length; i += 2) {
-    const ax = r.pts[i - 2], az = r.pts[i - 1], dx = r.pts[i] - ax, dz = r.pts[i + 1] - az, L = Math.hypot(dx, dz); if (L < 0.1) continue;
-    legs.push({ r, ax, az, dx: dx / L, dz: dz / L, from: len }); len += L;
+    const ax = r.pts[i - 2], az = r.pts[i - 1], bx = r.pts[i], bz = r.pts[i + 1], L = Math.hypot(bx - ax, bz - az); if (L < 0.1) continue;
+    if (Math.min(ax, bx) > H || Math.max(ax, bx) < -H || Math.min(az, bz) > H || Math.max(az, bz) < -H) continue;
+    for (let t = R() * Math.min(L, STEP); t < L; t += STEP) spots.push({ r, x: ax + (bx - ax) * t / L, z: az + (bz - az) * t / L, dx: (bx - ax) / L, dz: (bz - az) / L });
   }
-  spread = Math.max(1, len / (CHARIOTS * scale * (VEHICLE_GAP[0] + VEHICLE_GAP[1]) / 2));
-  const legAt = (s) => { let a = 0, b = legs.length - 1; while (a < b) { const m = (a + b + 1) >> 1; if (legs[m].from <= s) a = m; else b = m - 1; } return legs[a]; };
-  // Park one at distance `s` along that line, on either side of the road. False where the spot is taken.
-  const park = (s) => {
-    const { r, ax, az, dx, dz, from } = legAt(s), t = s - from, first = R() < 0.5 ? 1 : -1, off = r.w / 2 - 0.4, big = r.cls !== 'local', q = R();
+  for (let i = spots.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [spots[i], spots[j]] = [spots[j], spots[i]]; }
+  // Park one at that spot, on either side of the road. False where there is no room.
+  const park = ({ r, x: cx, z: cz, dx, dz }) => {
+    const first = R() < 0.5 ? 1 : -1, off = r.w / 2 - 0.4, big = r.cls !== 'local', q = R();
     const kind = big ? (q < 0.42 ? 'rath' : q < 0.8 ? 'ekka' : 'gajrath') : (q < 0.2 ? 'rath' : q < 0.82 ? 'ekka' : 'gajrath'), way = R() < 0.5 ? 1 : -1, K = VEHICLES[kind];
     for (const side of [first, -first]) {
-      const x = ax + dx * t - dz * off * side, z = az + dz * t + dx * off * side, k = map.idx(x, z);
+      const x = cx - dz * off * side, z = cz + dx * off * side, k = map.idx(x, z);
       if (k < 0 || !map.road[k] || map.road[k] === RD.BRIDGE || !free(x, z, 1) || !free(x + dx * way * K.front, z + dz * way * K.front, 1) || map.road[map.idx(x + dx * way * K.front, z + dz * way * K.front)] === RD.BRIDGE) continue; // room for the animals too
       return out.push({ id: out.length, kind, x, z, rot: Math.atan2(dx * way, dz * way) + (R() - 0.5) * 0.16, tint: Math.floor(R() * 6) });
     }
     return false;
   };
-  let last = -gap() * R();
-  while (legs.length) {
-    let s = 0, ok = false;
-    for (let i = 0; i < 16 && !ok; i++) { s = last + gap(); if (s >= 0 && s < len) ok = park(s); } // another random distance if the spot is taken
-    // a stretch with no room at all (water, a long bridge, a sanctuary): the first free spot after it
-    if (!ok) for (s = Math.max(0, last + VEHICLE_GAP[1] * scale * spread); s < len && !ok; s += 5) if (park(s)) { ok = true; break; }
-    if (!ok) break; last = s;
+  // Out in the open, away from any road.
+  const graze = (x, z) => {
+    const rot = R() * Math.PI * 2, q = R(), kind = q < 0.3 ? 'rath' : q < 0.75 ? 'ekka' : 'gajrath', f = VEHICLES[kind].front, k = map.idx(x, z);
+    if (k < 0 || map.zone[k] === Z.COLOSSEUM || !free(x, z, 3) || !free(x + Math.sin(rot) * f, z + Math.cos(rot) * f, 3)) return false;
+    return out.push({ id: out.length, kind, x, z, rot, tint: Math.floor(R() * 6) });
+  };
+  // First as far apart as that many can be, on the roads and then where no road reaches, then closer
+  // and closer until all are placed.
+  for (let d = map.W / Math.sqrt(CHARIOTS); d >= APART && out.length < CHARIOTS; d *= 0.88) {
+    for (const s of spots) if (out.length < CHARIOTS && alone(s.x, s.z, d)) park(s);
+    for (let n = 500; n > 0 && out.length < CHARIOTS; n--) { const x = (R() * 2 - 1) * H * 0.94, z = (R() * 2 - 1) * H * 0.94; if (alone(x, z, d)) graze(x, z); }
   }
+  // A clearing around each. (Trees must not decide the places: devices at low quality have fewer.)
+  if (map.trees) map.trees = map.trees.filter((t) => !out.some((v) => { const f = VEHICLES[v.kind].front / 2; return Math.hypot(v.x + Math.sin(v.rot) * f - t.x, v.z + Math.cos(v.rot) * f - t.z) < 7; }));
   return out;
+}
+
+// The chariot sign on the maps: a wheel, coloured by the kind of chariot.
+export const VEHICLE_COLOR = { ekka: '#ffd23c', rath: '#5ab8ff', gajrath: '#ff9a4a' };
+export function drawVehicleIcon(g, x, y, r, kind) {
+  g.save(); g.translate(x, y); g.lineCap = 'round';
+  g.fillStyle = 'rgba(24,10,50,.92)'; g.strokeStyle = '#fff'; g.lineWidth = Math.max(1, r * 0.16); g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.fill(); g.stroke();
+  g.strokeStyle = VEHICLE_COLOR[kind]; g.lineWidth = Math.max(1.2, r * 0.2); g.beginPath(); g.arc(0, 0, r * 0.62, 0, Math.PI * 2);
+  for (let i = 0; i < 3; i++) { const a = i * Math.PI / 3 + 0.3, c = Math.cos(a) * r * 0.62, s = Math.sin(a) * r * 0.62; g.moveTo(-c, -s); g.lineTo(c, s); }
+  g.stroke(); g.restore();
 }

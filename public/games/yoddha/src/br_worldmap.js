@@ -3,6 +3,7 @@
 // water, warm roads, pastel 3D buildings and a sky with horizon haze when tilted. Falls back to the
 // standard OSM raster tiles. The player picks the 5 km square on this map, the battlefield is built
 // from the features it has loaded, and the converted battlefield is laid back over the same map.
+import { VEHICLES, drawVehicleIcon } from './br_vehicles.js';
 import { TILE_LAYERS, featuresFromTiles, mPerDegLon, M_PER_DEG_LAT } from './br_geo.js';
 
 const VER = '5.24.2';
@@ -138,11 +139,16 @@ export class WorldMap {
     if (m.getSource('brZone')) m.getSource('brZone').setData(bf.zone);
     else if (m.isStyleLoaded()) { m.addSource('brZone', { type: 'geojson', data: bf.zone }); m.addLayer({ id: 'brZone', type: 'line', source: 'brZone', paint: { 'line-color': '#5ab8ff', 'line-width': 2.5, 'line-dasharray': [2, 1.5] } }); }
     this.clearMarkers();
+    for (const v of bf.rides || []) {
+      const el = document.createElement('canvas'); el.className = 'brRide'; el.width = el.height = 44; el.title = v.name; drawVehicleIcon(el.getContext('2d'), 22, 22, 19, v.kind);
+      this.markers.push(new this.lib.Marker({ element: el, anchor: 'center' }).setLngLat([v.lon, v.lat]).addTo(m));
+    }
+    const rides = this.markers.length;
     for (const p of bf.pois) {
       const el = document.createElement('div'); el.className = 'brPin' + (p.big ? ' big' : '') + (p.neutral ? ' calm' : '') + (p.cat === 'ruins' ? ' minor' : '');
       el.innerHTML = `<span><em>${POI_ICON[p.cat] || '✦'}</em></span><b></b>`; el.querySelector('b').textContent = p.name; el.title = p.fn + (p.real ? ` · ${p.real}` : '');
       if (p.real) { const r = document.createElement('i'); r.textContent = p.real; el.querySelector('b').append(r); }
-      el.style.animationDelay = (this.markers.length * 18) + 'ms';
+      el.style.animationDelay = ((this.markers.length - rides) * 18) + 'ms';
       this.markers.push(new this.lib.Marker({ element: el, anchor: 'bottom' }).setLngLat([p.lon, p.lat]).addTo(m));
     }
     // Area names: the vector map labels them itself; over plain tiles or invented land add them here.
@@ -185,5 +191,6 @@ export function battlefieldOverlay(map, features, canvas, theme, FEATURE) {
   const z0 = map.zones[0], ring = [];
   for (let i = 0; i <= 64; i++) { const a = (i / 64) * Math.PI * 2, p = ll(z0.x + Math.cos(a) * z0.r, z0.z + Math.sin(a) * z0.r); ring.push([p.lon, p.lat]); }
   const places = (map.labels?.places || []).map((p) => ({ ...ll(p.x, p.z), n: p.n }));
-  return { center: c, canvas, pois, places, synthetic: features.source === 'synthetic', zone: { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: ring } }] } };
+  const rides = (map.vehicles || []).map((v) => ({ ...ll(v.x, v.z), kind: v.kind, name: VEHICLES[v.kind].name }));
+  return { center: c, canvas, pois, places, rides, synthetic: features.source === 'synthetic', zone: { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: ring } }] } };
 }
